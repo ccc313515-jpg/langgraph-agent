@@ -1,0 +1,9 @@
+venv/
+.env
+__pycache__/
+*.pyc
+vectorstore/
+*.faiss
+*.pkl
+models/
+notes/
