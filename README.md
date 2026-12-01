@@ -74,8 +74,8 @@ agent-project/
 ├── docs/                # 知识库原始文档
 ├── models/              # 本地嵌入模型（gitignore）
 ├── vectorstore/         # FAISS 索引（gitignore）
-├── requirements.txt
-├── .env.example 形态配置见下方说明
+├── requirements.txt     # 依赖清单
+├── .env.example         # 配置模板（复制为 .env 后填 Key）
 └── .gitignore
 ```
 
