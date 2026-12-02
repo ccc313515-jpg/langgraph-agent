@@ -1,11 +1,12 @@
 """
 检索效果评测
 ==============
-对比三种检索方式在同一套问题上的命中情况：
+对比四种检索方式在同一套问题上的命中情况：
 
-    vector  只用 BGE 向量检索
-    bm25    只用关键词检索
-    hybrid  两路召回 + RRF 融合（项目默认）
+    vector          只用 BGE 向量检索
+    bm25            只用关键词检索
+    hybrid          两路召回 + 加权 RRF 融合
+    hybrid+rerank   混合召回后再用 Cross-Encoder 精排（两段式）
 
 指标定义（K=3）：
 - Recall@1：排第一的块就命中正确答案的比例
@@ -29,7 +30,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from retriever import get_retriever  # noqa: E402
 
 K = 3
-MODES = [("vector", "纯向量"), ("bm25", "纯关键词"), ("hybrid", "混合(RRF)")]
+
+# (检索模式, 是否重排序, 展示名)
+MODES = [
+    ("vector", False, "纯向量"),
+    ("bm25", False, "纯关键词"),
+    ("hybrid", False, "混合(RRF)"),
+    ("hybrid", True, "混合 + 重排序"),
+]
 
 
 def load_items():
@@ -51,11 +59,11 @@ def first_hit_rank(results, gold: str):
     return None
 
 
-def evaluate(mode: str, items):
+def evaluate(mode: str, items, rerank: bool = False):
     retriever = get_retriever()
     details = []
     for it in items:
-        results = retriever.search(it["q"], k=K, mode=mode)
+        results = retriever.search(it["q"], k=K, mode=mode, rerank=rerank)
         details.append((it, first_hit_rank(results, it["gold"])))
 
     n = len(details) or 1
@@ -77,51 +85,74 @@ def by_kind(details, kind: str):
     }
 
 
+def fmt_kind(d):
+    return f"{d['recall3']:.0%} / {d['mrr']:.2f}" if d else "-"
+
+
+def summary_rows(summary):
+    rows = []
+    for mode, rerank, label in MODES:
+        s = summary[label]
+        rows.append(
+            f"| {label} | {s['recall1']:.1%} | {s['recall3']:.1%} | {s['mrr']:.3f} |"
+        )
+    return rows
+
+
+def kind_rows(summary):
+    rows = []
+    for mode, rerank, label in MODES:
+        term = by_kind(summary[label]["details"], "term")
+        para = by_kind(summary[label]["details"], "paraphrase")
+        rows.append(f"| {label} | {fmt_kind(term)} | {fmt_kind(para)} |")
+    return rows
+
+
 def main():
     items = load_items()
     print(f"评测集：{len(items)} 题，语料块数：{len(get_retriever().chunks)}，K={K}\n")
 
     summary = {}
-    for mode, label in MODES:
-        summary[mode] = evaluate(mode, items)
+    for mode, rerank, label in MODES:
+        if rerank:
+            print(f"正在评测「{label}」（首次会加载 1.1GB 重排序模型，请稍候）...")
+        summary[label] = evaluate(mode, items, rerank=rerank)
 
-    print("| 检索方式 | Recall@1 | Recall@3 | MRR@3 |")
+    print("\n| 检索方式 | Recall@1 | Recall@3 | MRR@3 |")
     print("|---|---|---|---|")
-    for mode, label in MODES:
-        s = summary[mode]
-        print(f"| {label} | {s['recall1']:.1%} | {s['recall3']:.1%} | {s['mrr']:.3f} |")
+    for row in summary_rows(summary):
+        print(row)
 
     print("\n按问题类型拆分（Recall@3 / MRR@3）：")
     print("\n| 检索方式 | 关键词型 | 改写型 |")
     print("|---|---|---|")
-    for mode, label in MODES:
-        term = by_kind(summary[mode]["details"], "term")
-        para = by_kind(summary[mode]["details"], "paraphrase")
-        fmt = lambda d: f"{d['recall3']:.0%} / {d['mrr']:.2f}" if d else "-"
-        print(f"| {label} | {fmt(term)} | {fmt(para)} |")
+    for row in kind_rows(summary):
+        print(row)
 
-    print("\n逐题明细（混合检索）：")
+    best = max(MODES, key=lambda m: summary[m[2]]["mrr"])[2]
+    print(f"\n逐题明细（{best}）：")
     print("\n| 问题 | 类型 | 命中排名 |")
     print("|---|---|---|")
-    for it, rank in summary["hybrid"]["details"]:
+    for it, rank in summary[best]["details"]:
         kind = "关键词" if it["kind"] == "term" else "改写"
         print(f"| {it['q']} | {kind} | {rank if rank else '未命中'} |")
 
     if "--save" in sys.argv:
         out = Path(__file__).parent / "result.md"
-        lines = [f"# 检索评测结果\n", f"- 评测集：{len(items)} 题", f"- 语料：{len(get_retriever().chunks)} 个块", f"- K = {K}\n"]
-        lines.append("| 检索方式 | Recall@1 | Recall@3 | MRR@3 |")
-        lines.append("|---|---|---|---|")
-        for mode, label in MODES:
-            s = summary[mode]
-            lines.append(f"| {label} | {s['recall1']:.1%} | {s['recall3']:.1%} | {s['mrr']:.3f} |")
-        lines.append("\n| 检索方式 | 关键词型 Recall@3 / MRR | 改写型 Recall@3 / MRR |")
-        lines.append("|---|---|---|")
-        for mode, label in MODES:
-            term = by_kind(summary[mode]["details"], "term")
-            para = by_kind(summary[mode]["details"], "paraphrase")
-            fmt = lambda d: f"{d['recall3']:.0%} / {d['mrr']:.2f}" if d else "-"
-            lines.append(f"| {label} | {fmt(term)} | {fmt(para)} |")
+        lines = [
+            "# 检索评测结果\n",
+            f"- 评测集：{len(items)} 题",
+            f"- 语料：{len(get_retriever().chunks)} 个块",
+            f"- K = {K}\n",
+            "| 检索方式 | Recall@1 | Recall@3 | MRR@3 |",
+            "|---|---|---|---|",
+        ]
+        lines += summary_rows(summary)
+        lines += [
+            "\n| 检索方式 | 关键词型 Recall@3 / MRR | 改写型 Recall@3 / MRR |",
+            "|---|---|---|",
+        ]
+        lines += kind_rows(summary)
         out.write_text("\n".join(lines) + "\n", encoding="utf-8")
         print(f"\n已保存到 {out}")
 

@@ -167,7 +167,8 @@ def search_knowledge(query: str) -> str:
     from retriever import get_retriever
 
     try:
-        results = get_retriever().search(query, k=3, mode="hybrid")
+        # 召回 10 条候选 → 重排序精排 → 取前 3 条喂给模型
+        results = get_retriever().search(query, k=3, mode="hybrid", rerank=True)
     except FileNotFoundError as e:
         return str(e)
     except Exception as e:

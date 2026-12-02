@@ -105,24 +105,33 @@ class HybridRetriever:
                 scores[idx] = scores.get(idx, 0.0) + weight / (k + rank)
         return sorted(scores.items(), key=lambda kv: kv[1], reverse=True)
 
-    def search(self, query: str, k: int = 3, mode: str = "hybrid", pool: int = DEFAULT_POOL):
+    def search(
+        self,
+        query: str,
+        k: int = 3,
+        mode: str = "hybrid",
+        pool: int = DEFAULT_POOL,
+        rerank: bool = False,
+    ):
         """检索入口。
 
         mode:
           - "vector" 只用向量检索（对照组）
           - "bm25"   只用关键词检索（对照组）
-          - "hybrid" 两路召回 + RRF 融合（默认）
-        返回：[{idx, text, source, chunk, score}, ...]
+          - "hybrid" 两路召回 + 加权 RRF 融合（默认）
+        rerank:
+          是否在召回之后再用 Cross-Encoder 精排一次（两段式：召回 → 重排序）
+        返回：[{idx, text, source, chunk, score[, rerank_score]}, ...]
         """
         if mode == "vector":
-            fused = [(idx, 0.0) for idx in self._vector_rank(query, pool)[:k]]
+            fused = [(idx, 0.0) for idx in self._vector_rank(query, pool)]
         elif mode == "bm25":
-            fused = [(idx, 0.0) for idx in self._bm25_rank(query, pool)[:k]]
+            fused = [(idx, 0.0) for idx in self._bm25_rank(query, pool)]
         elif mode == "hybrid":
             fused = self._rrf_fuse(
                 [self._vector_rank(query, pool), self._bm25_rank(query, pool)],
                 weights=[VECTOR_WEIGHT, BM25_WEIGHT],
-            )[:k]
+            )
         else:
             raise ValueError(f"未知检索模式：{mode}")
 
@@ -141,7 +150,13 @@ class HybridRetriever:
                     "score": round(score, 4),
                 }
             )
-        return results
+
+        if rerank:
+            # 延迟导入：reranker 只在这里用到，没必要一上来就加载 1.1GB 模型
+            from reranker import rerank as rerank_chunks
+
+            return rerank_chunks(query, results, top_n=k)
+        return results[:k]
 
 
 _retriever = None
