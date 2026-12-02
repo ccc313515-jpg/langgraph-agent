@@ -11,6 +11,7 @@ RAG 模块：把本地文档变成 Agent 能检索的知识库
 - 切块(chunk)：整篇文章太长塞不进模型，切成 500 字左右的小块，检索时才精准
 """
 
+import json
 import os
 
 # BGE 模型从 HuggingFace 下载，国内直连很慢，走镜像站（必须在导入前设置）
@@ -54,6 +55,11 @@ def get_embeddings():
         _embeddings = HuggingFaceEmbeddings(
             model=ref,
             encode_kwargs={"normalize_embeddings": True},  # 归一化后可用余弦相似度
+            # BGE 中文模型的规定动作：query 侧要加检索指令前缀，文档侧不加。
+            # 漏了这行，query 和文档就落在两个语义空间里，向量召回会明显变差。
+            # 新版 langchain-huggingface 去掉了 query_instruction 参数，
+            # 改为透传给 SentenceTransformer.encode 的 prompt。
+            query_encode_kwargs={"prompt": "为这个句子生成表示以用于检索相关文章："},
         )
         print("[RAG] 模型加载完成")
     return _embeddings
@@ -105,16 +111,37 @@ def build_index():
     documents = []
     for text, source in items:
         for i, chunk in enumerate(splitter.split_text(text), start=1):
-            documents.append(Document(page_content=chunk, metadata={"source": source, "chunk": i}))
+            documents.append(
+                Document(
+                    page_content=chunk,
+                    # idx 是全局块编号，用于混合检索时把向量结果和 BM25 结果对齐
+                    metadata={"source": source, "chunk": i, "idx": len(documents)},
+                )
+            )
 
     print(f"[RAG] 读到 {len(items)} 段原始内容，切成 {len(documents)} 个文本块")
 
     vs = FAISS.from_documents(documents, get_embeddings())
     INDEX_DIR.mkdir(exist_ok=True)
     vs.save_local(str(INDEX_DIR))
+
+    # 额外存一份纯文本块清单：BM25 需要原文和分词，FAISS 里取不出来
+    chunks = [
+        {
+            "idx": d.metadata["idx"],
+            "text": d.page_content,
+            "source": d.metadata["source"],
+            "chunk": d.metadata["chunk"],
+        }
+        for d in documents
+    ]
+    (INDEX_DIR / "chunks.json").write_text(
+        json.dumps(chunks, ensure_ascii=False, indent=1), encoding="utf-8"
+    )
+
     global _vectorstore
     _vectorstore = vs
-    print(f"[RAG] 索引已保存到 {INDEX_DIR}")
+    print(f"[RAG] 索引已保存到 {INDEX_DIR}（含 chunks.json）")
     return True
 
 
@@ -136,21 +163,18 @@ def get_vectorstore():
 def search_knowledge(query: str) -> str:
     """在本地知识库中检索资料。当用户询问知识库内的专业知识、文档内容时使用。
     输入一个完整的检索问题，例如 'RAG 的切块策略怎么选'。"""
+    # 延迟导入：retriever 反过来依赖本模块，放函数里避免循环导入
+    from retriever import get_retriever
+
     try:
-        vs = get_vectorstore()
+        results = get_retriever().search(query, k=3, mode="hybrid")
     except FileNotFoundError as e:
         return str(e)
-
-    try:
-        docs = vs.similarity_search(BGE_QUERY_PREFIX + query, k=3)
     except Exception as e:
-        return f"检索失败：{e}"
+        return f"检索失败：{type(e).__name__}: {e}"
 
-    if not docs:
+    if not results:
         return "知识库里没有找到相关内容。"
 
-    parts = []
-    for d in docs:
-        src = d.metadata.get("source", "未知来源")
-        parts.append(f"[{src}]\n{d.page_content}")
+    parts = [f"[{r['source']}]\n{r['text']}" for r in results]
     return "\n\n---\n\n".join(parts)

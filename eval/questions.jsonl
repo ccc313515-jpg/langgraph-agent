@@ -1,0 +1,22 @@
+{"q": "ReAct 在工程上本质是什么", "gold": "有环图", "kind": "paraphrase", "source": "面试知识库.md"}
+{"q": "模型输出的工具调用意图是谁执行的", "gold": "调用意图", "kind": "paraphrase", "source": "面试知识库.md"}
+{"q": "多轮记忆的 state 快照靠什么区分会话", "gold": "thread_id", "kind": "term", "source": "面试知识库.md"}
+{"q": "recursion_limit 超了会抛什么异常", "gold": "GraphRecursionError", "kind": "term", "source": "面试知识库.md"}
+{"q": "chunk_overlap 一般取 chunk_size 的多少", "gold": "10%", "kind": "term", "source": "面试知识库.md"}
+{"q": "为什么 InnoDB 用 B+ 树而不是 B 树", "gold": "叶子节点", "kind": "paraphrase", "source": "MySQL索引基础.md"}
+{"q": "回表是什么意思", "gold": "回表", "kind": "term", "source": "MySQL索引基础.md"}
+{"q": "联合索引的最左前缀原则", "gold": "最左", "kind": "term", "source": "MySQL索引基础.md"}
+{"q": "like 以通配符开头还能走索引吗", "gold": "通配符", "kind": "term", "source": "MySQL索引基础.md"}
+{"q": "401 和 403 有什么区别", "gold": "未认证", "kind": "term", "source": "HTTP与REST.md"}
+{"q": "HTTP/2 怎么解决队头阻塞", "gold": "多路复用", "kind": "paraphrase", "source": "HTTP与REST.md"}
+{"q": "已经推送到远端的提交怎么撤销", "gold": "revert", "kind": "paraphrase", "source": "Git协作规范.md"}
+{"q": "squash merge 有什么作用", "gold": "压成", "kind": "term", "source": "Git协作规范.md"}
+{"q": "两个分支改同一处为什么会报错", "gold": "冲突", "kind": "paraphrase", "source": "Git协作规范.md"}
+{"q": "有人一直查数据库里根本不存在的 id 怎么防", "gold": "缓存穿透", "kind": "paraphrase", "source": "Redis缓存设计.md"}
+{"q": "热点 key 刚过期的一瞬间大量请求打到数据库", "gold": "击穿", "kind": "paraphrase", "source": "Redis缓存设计.md"}
+{"q": "应该先更新数据库还是先删缓存", "gold": "删除缓存", "kind": "paraphrase", "source": "Redis缓存设计.md"}
+{"q": "接口数据该用强缓存还是协商缓存", "gold": "协商缓存", "kind": "term", "source": "HTTP与REST.md"}
+{"q": "大量 key 在同一时刻集中过期会怎样", "gold": "雪崩", "kind": "paraphrase", "source": "Redis缓存设计.md"}
+{"q": "怎么用 Redis 实现分布式锁", "gold": "分布式锁", "kind": "term", "source": "Redis缓存设计.md"}
+{"q": "表数据上千万以后查询变慢，索引结构上怎么解释", "gold": "三层", "kind": "paraphrase", "source": "MySQL索引基础.md"}
+{"q": "缓存空值是什么意思", "gold": "空值", "kind": "term", "source": "Redis缓存设计.md"}

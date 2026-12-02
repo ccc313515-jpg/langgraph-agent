@@ -11,3 +11,5 @@ requests
 langchain-community
 langchain-huggingface
 langchain-text-splitters
+rank_bm25
+jieba
