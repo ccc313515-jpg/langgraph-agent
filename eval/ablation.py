@@ -20,11 +20,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from eval_retrieval import K, first_hit_rank, get_retriever, load_items  # noqa: E402
 
 CONFIGS = [
-    ("纯向量 top-3（无重排）", "vector", False, 3),
+    ("纯向量 取前3（无重排）", "vector", False, 10),
     ("纯向量 召回10 + 重排序", "vector", True, 10),
-    ("纯 BM25 top-3（无重排）", "bm25", False, 3),
+    ("纯 BM25 取前3（无重排）", "bm25", False, 10),
     ("纯 BM25 召回10 + 重排序", "bm25", True, 10),
-    ("混合 top-3（无重排）", "hybrid", False, 3),
+    ("混合 取前3（无重排）", "hybrid", False, 10),
     ("混合 召回10 + 重排序", "hybrid", True, 10),
 ]
 

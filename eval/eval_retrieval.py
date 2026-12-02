@@ -1,12 +1,14 @@
 """
 检索效果评测
 ==============
-对比四种检索方式在同一套问题上的命中情况：
+对比六种检索配置在同一套问题上的命中情况：
 
-    vector          只用 BGE 向量检索
-    bm25            只用关键词检索
-    hybrid          两路召回 + 加权 RRF 融合
-    hybrid+rerank   混合召回后再用 Cross-Encoder 精排（两段式）
+    1. vector                纯向量
+    2. bm25                  纯关键词
+    3. hybrid                两路召回 + 加权 RRF
+    4. hybrid + rerank       混合召回后 Cross-Encoder 精排
+    5. hybrid + rewrite      先改写查询再混合召回
+    6. hybrid + rewrite + rerank   全套
 
 指标定义（K=3）：
 - Recall@1：排第一的块就命中正确答案的比例
@@ -14,7 +16,9 @@
 - MRR@3   ：第一个正确结果排名的倒数均值，越接近 1 越好
 
 判定"命中"的方式：某个块的原文里出现了该题的 gold 关键词。
-这是检索层面的评测，不调用大模型，因此结果可复现、零成本。
+这是检索层面的评测，不调用大模型生成答案（改写模式会调用改写模型）。
+
+改写结果会缓存到 eval/rewrite_cache.json，重复跑不再花钱，结果也可复现。
 
 用法：
     python eval/eval_retrieval.py
@@ -25,18 +29,22 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 
+from query_rewriter import rewrite, save_cache  # noqa: E402
 from retriever import get_retriever  # noqa: E402
 
 K = 3
 
-# (检索模式, 是否重排序, 展示名)
+# 每一行是一种配置
 MODES = [
-    ("vector", False, "纯向量"),
-    ("bm25", False, "纯关键词"),
-    ("hybrid", False, "混合(RRF)"),
-    ("hybrid", True, "混合 + 重排序"),
+    {"mode": "vector", "rerank": False, "rewrite": False, "label": "纯向量"},
+    {"mode": "bm25", "rerank": False, "rewrite": False, "label": "纯关键词"},
+    {"mode": "hybrid", "rerank": False, "rewrite": False, "label": "混合(RRF)"},
+    {"mode": "hybrid", "rerank": True, "rewrite": False, "label": "混合 + 重排序"},
+    {"mode": "hybrid", "rerank": False, "rewrite": True, "label": "混合 + 改写"},
+    {"mode": "hybrid", "rerank": True, "rewrite": True, "label": "混合 + 改写 + 重排"},
 ]
 
 
@@ -59,18 +67,23 @@ def first_hit_rank(results, gold: str):
     return None
 
 
-def evaluate(mode: str, items, rerank: bool = False):
+def evaluate(cfg, items):
     retriever = get_retriever()
     details = []
     for it in items:
-        results = retriever.search(it["q"], k=K, mode=mode, rerank=rerank)
+        q = rewrite(it["q"]) if cfg["rewrite"] else it["q"]
+        results = retriever.search(
+            q, k=K, mode=cfg["mode"], rerank=cfg["rerank"]
+        )
         details.append((it, first_hit_rank(results, it["gold"])))
 
     n = len(details) or 1
-    recall1 = sum(1 for _, r in details if r == 1) / n
-    recall3 = sum(1 for _, r in details if r) / n
-    mrr = sum((1 / r if r else 0.0) for _, r in details) / n
-    return {"recall1": recall1, "recall3": recall3, "mrr": mrr, "details": details}
+    return {
+        "recall1": sum(1 for _, r in details if r == 1) / n,
+        "recall3": sum(1 for _, r in details if r) / n,
+        "mrr": sum((1 / r if r else 0.0) for _, r in details) / n,
+        "details": details,
+    }
 
 
 def by_kind(details, kind: str):
@@ -90,21 +103,19 @@ def fmt_kind(d):
 
 
 def summary_rows(summary):
-    rows = []
-    for mode, rerank, label in MODES:
-        s = summary[label]
-        rows.append(
-            f"| {label} | {s['recall1']:.1%} | {s['recall3']:.1%} | {s['mrr']:.3f} |"
-        )
-    return rows
+    return [
+        f"| {cfg['label']} | {summary[cfg['label']]['recall1']:.1%} "
+        f"| {summary[cfg['label']]['recall3']:.1%} | {summary[cfg['label']]['mrr']:.3f} |"
+        for cfg in MODES
+    ]
 
 
 def kind_rows(summary):
     rows = []
-    for mode, rerank, label in MODES:
-        term = by_kind(summary[label]["details"], "term")
-        para = by_kind(summary[label]["details"], "paraphrase")
-        rows.append(f"| {label} | {fmt_kind(term)} | {fmt_kind(para)} |")
+    for cfg in MODES:
+        term = by_kind(summary[cfg["label"]]["details"], "term")
+        para = by_kind(summary[cfg["label"]]["details"], "paraphrase")
+        rows.append(f"| {cfg['label']} | {fmt_kind(term)} | {fmt_kind(para)} |")
     return rows
 
 
@@ -113,10 +124,11 @@ def main():
     print(f"评测集：{len(items)} 题，语料块数：{len(get_retriever().chunks)}，K={K}\n")
 
     summary = {}
-    for mode, rerank, label in MODES:
-        if rerank:
-            print(f"正在评测「{label}」（首次会加载 1.1GB 重排序模型，请稍候）...")
-        summary[label] = evaluate(mode, items, rerank=rerank)
+    for cfg in MODES:
+        if cfg["rewrite"] or cfg["rerank"]:
+            print(f"正在评测「{cfg['label']}」...")
+        summary[cfg["label"]] = evaluate(cfg, items)
+    save_cache()
 
     print("\n| 检索方式 | Recall@1 | Recall@3 | MRR@3 |")
     print("|---|---|---|---|")
@@ -129,7 +141,7 @@ def main():
     for row in kind_rows(summary):
         print(row)
 
-    best = max(MODES, key=lambda m: summary[m[2]]["mrr"])[2]
+    best = max(MODES, key=lambda c: summary[c["label"]]["mrr"])["label"]
     print(f"\n逐题明细（{best}）：")
     print("\n| 问题 | 类型 | 命中排名 |")
     print("|---|---|---|")

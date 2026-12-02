@@ -20,3 +20,12 @@
 {"q": "怎么用 Redis 实现分布式锁", "gold": "分布式锁", "kind": "term", "source": "Redis缓存设计.md"}
 {"q": "表数据上千万以后查询变慢，索引结构上怎么解释", "gold": "三层", "kind": "paraphrase", "source": "MySQL索引基础.md"}
 {"q": "缓存空值是什么意思", "gold": "空值", "kind": "term", "source": "Redis缓存设计.md"}
+{"q": "两个人一起改同一段代码，提交到服务器时被打回来", "gold": "同一区域", "kind": "paraphrase", "source": "Git协作规范.md"}
+{"q": "接口返回 502 是谁的问题", "gold": "上游", "kind": "paraphrase", "source": "HTTP与REST.md"}
+{"q": "释放锁的时候怎么防止把别人的锁删了", "gold": "Lua", "kind": "paraphrase", "source": "Redis缓存设计.md"}
+{"q": "图里的循环停不下来怎么办", "gold": "recursion_limit", "kind": "paraphrase", "source": "面试知识库.md"}
+{"q": "它怎么记住上一句的", "gold": "checkpointer", "kind": "paraphrase", "source": "面试知识库.md"}
+{"q": "为什么我的查询走了索引还是很慢", "gold": "慢查询", "kind": "paraphrase", "source": "MySQL索引基础.md"}
+{"q": "代码改动怎么在不污染主干历史的情况下合进去", "gold": "squash", "kind": "paraphrase", "source": "Git协作规范.md"}
+{"q": "主库挂了从库会不会丢数据", "gold": "主从", "kind": "paraphrase", "source": "Redis缓存设计.md"}
+{"q": "怎么让模型自己去调接口", "gold": "调用意图", "kind": "paraphrase", "source": "面试知识库.md"}

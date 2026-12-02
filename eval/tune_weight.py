@@ -33,7 +33,7 @@ def main():
     for w in WEIGHTS:
         R.VECTOR_WEIGHT = w
         R.BM25_WEIGHT = 1.0
-        s = evaluate("hybrid", items)
+        s = evaluate({"mode": "hybrid", "rerank": False, "rewrite": False}, items)
         print(f"| {w} | 1.0 | {s['recall1']:.1%} | {s['recall3']:.1%} | {s['mrr']:.3f} |")
         if best is None or s["mrr"] > best[1]:
             best = (w, s["mrr"], s["recall1"])

@@ -47,8 +47,12 @@ BGE_QUERY_PREFIX = "为这个句子生成表示以用于检索相关文章："
 CHUNK_SIZE = 500
 CHUNK_OVERLAP = 80
 
-# 重排序默认开启；想对比实验时设 RERANK=0 关掉
-RERANK_ENABLED = os.getenv("RERANK", "1") not in ("0", "false", "False")
+# 重排序默认关闭：改写之后它测不出增益，还多占 1.1GB 显存和约 1 秒延迟。
+# 关掉改写（REWRITE=0）省钱时，建议同时打开重排序（RERANK=1），两者是替代关系。
+RERANK_ENABLED = os.getenv("RERANK", "0") not in ("0", "false", "False")
+
+# 查询改写默认开启；设 REWRITE=0 关掉（会省一次 LLM 调用）
+REWRITE_ENABLED = os.getenv("REWRITE", "1") not in ("0", "false", "False")
 
 # Markdown 标题行，例如 "## 3. 缓存雪崩"
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
@@ -243,9 +247,16 @@ def search_knowledge(query: str) -> str:
     from retriever import get_retriever
 
     try:
-        # 召回 10 条候选 → 重排序精排 → 取前 3 条喂给模型
+        # 第一步：把口语问题改写成检索友好的说法（失败则用原问题）
+        search_query = query
+        if REWRITE_ENABLED:
+            from query_rewriter import rewrite
+
+            search_query = rewrite(query)
+
+        # 第二步：召回 10 条候选 → 重排序精排 → 取前 3 条喂给模型
         results = get_retriever().search(
-            query, k=3, mode="hybrid", rerank=RERANK_ENABLED
+            search_query, k=3, mode="hybrid", rerank=RERANK_ENABLED
         )
     except FileNotFoundError as e:
         return str(e)
