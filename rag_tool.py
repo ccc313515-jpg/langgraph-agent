@@ -13,6 +13,7 @@ RAG 模块：把本地文档变成 Agent 能检索的知识库
 
 import json
 import os
+import re
 
 # BGE 模型从 HuggingFace 下载，国内直连很慢，走镜像站（必须在导入前设置）
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -41,6 +42,16 @@ def _model_ref() -> str:
 
 # BGE 官方建议：检索时给 query 加这个前缀，召回率会更好
 BGE_QUERY_PREFIX = "为这个句子生成表示以用于检索相关文章："
+
+# 切块参数：太小则上下文断裂，太大则检索不精准
+CHUNK_SIZE = 500
+CHUNK_OVERLAP = 80
+
+# 重排序默认开启；想对比实验时设 RERANK=0 关掉
+RERANK_ENABLED = os.getenv("RERANK", "1") not in ("0", "false", "False")
+
+# Markdown 标题行，例如 "## 3. 缓存雪崩"
+_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 
 _embeddings = None
 _vectorstore = None
@@ -90,8 +101,65 @@ def load_documents():
     return items
 
 
+def _markdown_sections(text: str):
+    """把 markdown 拆成 [(标题路径, 正文), ...]
+
+    标题路径是当前所在的各级小标题，例如 ["Redis 缓存设计与常见问题", "3. 缓存雪崩"]。
+    """
+    sections = []
+    stack = []  # [(层级, 标题), ...]
+    body = []
+
+    def flush():
+        content = "\n".join(body).strip()
+        if content:
+            sections.append(([t for _, t in stack], content))
+
+    for line in text.splitlines():
+        m = _HEADING_RE.match(line)
+        if m:
+            flush()
+            body = []
+            level = len(m.group(1))
+            while stack and stack[-1][0] >= level:
+                stack.pop()
+            stack.append((level, m.group(2).strip()))
+        else:
+            body.append(line)
+    flush()
+
+    if not sections and text.strip():
+        sections.append(([], text.strip()))
+    return sections
+
+
+def split_by_sections(text, source, splitter):
+    """按标题切段，段内再切块，并给每块注入「文档名 > 章节标题」。
+
+    为什么要注入标题：固定长度切块会把小标题和它下面的正文切散，
+    留下「和击穿的区别是范围……」这种没有主语的碎片。
+    这种碎片既难被向量召回（语义信息不全），也难被重排序模型判断相关性。
+    把标题拼回每块开头，等于给碎片补上它原本的上下文。
+    """
+    stem = Path(source).stem
+    out = []
+    for heading_path, body in _markdown_sections(text):
+        # 只保留最后两级标题，避免前缀喧宾夺主
+        titles = heading_path[-2:] if len(heading_path) > 2 else list(heading_path)
+        # 一级标题常和文件名重复，去个重
+        if titles and titles[0].replace(" ", "") == stem.replace(" ", ""):
+            titles = titles[1:]
+
+        header = " > ".join([stem] + titles)
+        section = titles[-1] if titles else ""
+        prefix = f"【{header}】\n"
+        for piece in splitter.split_text(body):
+            out.append((prefix + piece, section))
+    return out
+
+
 def build_index():
-    """建索引：读文档 -> 切块 -> 向量化 -> 存盘"""
+    """建索引：读文档 -> 按标题切段 -> 段内切块 -> 向量化 -> 存盘"""
     from langchain_core.documents import Document
     from langchain_text_splitters import RecursiveCharacterTextSplitter
 
@@ -103,19 +171,26 @@ def build_index():
 
     # 中文友好的切分符号，优先按段落切，其次按句号切
     splitter = RecursiveCharacterTextSplitter(
-        chunk_size=500,
-        chunk_overlap=80,
+        chunk_size=CHUNK_SIZE,
+        chunk_overlap=CHUNK_OVERLAP,
         separators=["\n\n", "\n", "。", "！", "？", "；", "，", " ", ""],
     )
 
     documents = []
     for text, source in items:
-        for i, chunk in enumerate(splitter.split_text(text), start=1):
+        for i, (chunk_text, section) in enumerate(
+            split_by_sections(text, source, splitter), start=1
+        ):
             documents.append(
                 Document(
-                    page_content=chunk,
+                    page_content=chunk_text,
                     # idx 是全局块编号，用于混合检索时把向量结果和 BM25 结果对齐
-                    metadata={"source": source, "chunk": i, "idx": len(documents)},
+                    metadata={
+                        "source": source,
+                        "chunk": i,
+                        "idx": len(documents),
+                        "section": section,
+                    },
                 )
             )
 
@@ -132,6 +207,7 @@ def build_index():
             "text": d.page_content,
             "source": d.metadata["source"],
             "chunk": d.metadata["chunk"],
+            "section": d.metadata.get("section", ""),
         }
         for d in documents
     ]
@@ -168,7 +244,9 @@ def search_knowledge(query: str) -> str:
 
     try:
         # 召回 10 条候选 → 重排序精排 → 取前 3 条喂给模型
-        results = get_retriever().search(query, k=3, mode="hybrid", rerank=True)
+        results = get_retriever().search(
+            query, k=3, mode="hybrid", rerank=RERANK_ENABLED
+        )
     except FileNotFoundError as e:
         return str(e)
     except Exception as e:
