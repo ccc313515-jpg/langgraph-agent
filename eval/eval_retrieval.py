@@ -39,12 +39,13 @@ K = 3
 
 # 每一行是一种配置
 MODES = [
-    {"mode": "vector", "rerank": False, "rewrite": False, "label": "纯向量"},
-    {"mode": "bm25", "rerank": False, "rewrite": False, "label": "纯关键词"},
-    {"mode": "hybrid", "rerank": False, "rewrite": False, "label": "混合(RRF)"},
-    {"mode": "hybrid", "rerank": True, "rewrite": False, "label": "混合 + 重排序"},
-    {"mode": "hybrid", "rerank": False, "rewrite": True, "label": "混合 + 改写"},
-    {"mode": "hybrid", "rerank": True, "rewrite": True, "label": "混合 + 改写 + 重排"},
+    {"mode": "vector", "rerank": False, "rewrite": False, "parent": False, "label": "纯向量"},
+    {"mode": "bm25", "rerank": False, "rewrite": False, "parent": False, "label": "纯关键词"},
+    {"mode": "hybrid", "rerank": False, "rewrite": False, "parent": False, "label": "混合(RRF)"},
+    {"mode": "hybrid", "rerank": True, "rewrite": False, "parent": False, "label": "混合 + 重排序"},
+    {"mode": "hybrid", "rerank": False, "rewrite": True, "parent": False, "label": "混合 + 改写"},
+    {"mode": "hybrid", "rerank": True, "rewrite": True, "parent": False, "label": "混合 + 改写 + 重排"},
+    {"mode": "hybrid", "rerank": False, "rewrite": True, "parent": True, "label": "混合 + 改写 + 父块（分层）"},
 ]
 
 
@@ -73,16 +74,27 @@ def evaluate(cfg, items):
     for it in items:
         q = rewrite(it["q"]) if cfg["rewrite"] else it["q"]
         results = retriever.search(
-            q, k=K, mode=cfg["mode"], rerank=cfg["rerank"]
+            q,
+            k=K,
+            mode=cfg["mode"],
+            rerank=cfg["rerank"],
+            parent_context=cfg.get("parent", False),
         )
-        details.append((it, first_hit_rank(results, it["gold"])))
+        details.append(
+            (
+                it,
+                first_hit_rank(results, it["gold"]),
+                sum(len(r["text"]) for r in results),
+            )
+        )
 
     n = len(details) or 1
     return {
-        "recall1": sum(1 for _, r in details if r == 1) / n,
-        "recall3": sum(1 for _, r in details if r) / n,
-        "mrr": sum((1 / r if r else 0.0) for _, r in details) / n,
-        "details": details,
+        "recall1": sum(1 for _, r, _ in details if r == 1) / n,
+        "recall3": sum(1 for _, r, _ in details if r) / n,
+        "mrr": sum((1 / r if r else 0.0) for _, r, _ in details) / n,
+        "avg_chars": sum(c for _, _, c in details) / n,
+        "details": [(it, r) for it, r, _ in details],
     }
 
 
@@ -105,7 +117,8 @@ def fmt_kind(d):
 def summary_rows(summary):
     return [
         f"| {cfg['label']} | {summary[cfg['label']]['recall1']:.1%} "
-        f"| {summary[cfg['label']]['recall3']:.1%} | {summary[cfg['label']]['mrr']:.3f} |"
+        f"| {summary[cfg['label']]['recall3']:.1%} | {summary[cfg['label']]['mrr']:.3f} "
+        f"| {summary[cfg['label']]['avg_chars']:.0f} |"
         for cfg in MODES
     ]
 
@@ -130,8 +143,8 @@ def main():
         summary[cfg["label"]] = evaluate(cfg, items)
     save_cache()
 
-    print("\n| 检索方式 | Recall@1 | Recall@3 | MRR@3 |")
-    print("|---|---|---|---|")
+    print("\n| 检索方式 | Recall@1 | Recall@3 | MRR@3 | 平均上下文(字) |")
+    print("|---|---|---|---|---|")
     for row in summary_rows(summary):
         print(row)
 
@@ -156,8 +169,8 @@ def main():
             f"- 评测集：{len(items)} 题",
             f"- 语料：{len(get_retriever().chunks)} 个块",
             f"- K = {K}\n",
-            "| 检索方式 | Recall@1 | Recall@3 | MRR@3 |",
-            "|---|---|---|---|",
+            "| 检索方式 | Recall@1 | Recall@3 | MRR@3 | 平均上下文(字) |",
+            "|---|---|---|---|---|",
         ]
         lines += summary_rows(summary)
         lines += [

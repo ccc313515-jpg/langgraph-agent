@@ -43,9 +43,9 @@ def _model_ref() -> str:
 # BGE 官方建议：检索时给 query 加这个前缀，召回率会更好
 BGE_QUERY_PREFIX = "为这个句子生成表示以用于检索相关文章："
 
-# 切块参数：太小则上下文断裂，太大则检索不精准
-CHUNK_SIZE = 500
-CHUNK_OVERLAP = 80
+# 子块参数：检索的最小单位。父块不切，直接就一整节
+CHILD_SIZE = 250
+CHILD_OVERLAP = 50
 
 # 重排序默认关闭：改写之后它测不出增益，还多占 1.1GB 显存和约 1 秒延迟。
 # 关掉改写（REWRITE=0）省钱时，建议同时打开重排序（RERANK=1），两者是替代关系。
@@ -53,6 +53,9 @@ RERANK_ENABLED = os.getenv("RERANK", "0") not in ("0", "false", "False")
 
 # 查询改写默认开启；设 REWRITE=0 关掉（会省一次 LLM 调用）
 REWRITE_ENABLED = os.getenv("REWRITE", "1") not in ("0", "false", "False")
+
+# 分层索引默认关闭：本语料每节只有三四百字，父块≈子块，实测指标不变、上下文多 8%。长文档场景设 PARENT=1 打开
+PARENT_CONTEXT_ENABLED = os.getenv("PARENT", "0") not in ("0", "false", "False")
 
 # Markdown 标题行，例如 "## 3. 缓存雪崩"
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
@@ -137,16 +140,19 @@ def _markdown_sections(text: str):
     return sections
 
 
-def split_by_sections(text, source, splitter):
-    """按标题切段，段内再切块，并给每块注入「文档名 > 章节标题」。
+def build_units(text, source, child_splitter):
+    """把一个文档拆成 [(父块文本, 章节名, [子块文本, ...]), ...]
 
-    为什么要注入标题：固定长度切块会把小标题和它下面的正文切散，
-    留下「和击穿的区别是范围……」这种没有主语的碎片。
-    这种碎片既难被向量召回（语义信息不全），也难被重排序模型判断相关性。
-    把标题拼回每块开头，等于给碎片补上它原本的上下文。
+    分层索引的两级：
+    - 父块 = 一整节（含标题前缀），用来喂给模型，保证上下文完整；
+    - 子块 = 节内按段落再切（约 250 字），用来做检索，保证定位精准。
+
+    为什么要分两级：整节去检索太粗（一节里可能只有一句话在回答问题），
+    段落去检索又太碎（答完"是什么"接不上"怎么解决"）。
+    所以用子块定位，再把它所在的父块交给模型。
     """
     stem = Path(source).stem
-    out = []
+    units = []
     for heading_path, body in _markdown_sections(text):
         # 只保留最后两级标题，避免前缀喧宾夺主
         titles = heading_path[-2:] if len(heading_path) > 2 else list(heading_path)
@@ -157,13 +163,15 @@ def split_by_sections(text, source, splitter):
         header = " > ".join([stem] + titles)
         section = titles[-1] if titles else ""
         prefix = f"【{header}】\n"
-        for piece in splitter.split_text(body):
-            out.append((prefix + piece, section))
-    return out
+
+        parent_text = prefix + body
+        children = [prefix + piece for piece in child_splitter.split_text(body)]
+        units.append((parent_text, section, children))
+    return units
 
 
 def build_index():
-    """建索引：读文档 -> 按标题切段 -> 段内切块 -> 向量化 -> 存盘"""
+    """建索引：读文档 -> 按标题切节（父块）-> 节内切段（子块）-> 向量化 -> 存盘"""
     from langchain_core.documents import Document
     from langchain_text_splitters import RecursiveCharacterTextSplitter
 
@@ -174,37 +182,53 @@ def build_index():
         return False
 
     # 中文友好的切分符号，优先按段落切，其次按句号切
-    splitter = RecursiveCharacterTextSplitter(
-        chunk_size=CHUNK_SIZE,
-        chunk_overlap=CHUNK_OVERLAP,
+    child_splitter = RecursiveCharacterTextSplitter(
+        chunk_size=CHILD_SIZE,
+        chunk_overlap=CHILD_OVERLAP,
         separators=["\n\n", "\n", "。", "！", "？", "；", "，", " ", ""],
     )
 
+    parents = []
     documents = []
     for text, source in items:
-        for i, (chunk_text, section) in enumerate(
-            split_by_sections(text, source, splitter), start=1
+        for parent_text, section, children in build_units(
+            text, source, child_splitter
         ):
-            documents.append(
-                Document(
-                    page_content=chunk_text,
-                    # idx 是全局块编号，用于混合检索时把向量结果和 BM25 结果对齐
-                    metadata={
-                        "source": source,
-                        "chunk": i,
-                        "idx": len(documents),
-                        "section": section,
-                    },
-                )
+            parent_idx = len(parents)
+            parents.append(
+                {
+                    "idx": parent_idx,
+                    "text": parent_text,
+                    "source": source,
+                    "section": section,
+                }
             )
+            for child in children:
+                documents.append(
+                    Document(
+                        page_content=child,
+                        # idx 是子块的全局编号，用于向量结果和 BM25 结果对齐
+                        # parent 指向父块编号，检索命中后据此回溯完整小节
+                        metadata={
+                            "source": source,
+                            "chunk": len(documents) + 1,
+                            "idx": len(documents),
+                            "section": section,
+                            "parent": parent_idx,
+                        },
+                    )
+                )
 
-    print(f"[RAG] 读到 {len(items)} 段原始内容，切成 {len(documents)} 个文本块")
+    print(
+        f"[RAG] 读到 {len(items)} 段原始内容，"
+        f"切成 {len(parents)} 个小节、{len(documents)} 个子块"
+    )
 
     vs = FAISS.from_documents(documents, get_embeddings())
     INDEX_DIR.mkdir(exist_ok=True)
     vs.save_local(str(INDEX_DIR))
 
-    # 额外存一份纯文本块清单：BM25 需要原文和分词，FAISS 里取不出来
+    # 子块清单：BM25 需要原文和分词，FAISS 里取不出来
     chunks = [
         {
             "idx": d.metadata["idx"],
@@ -212,16 +236,21 @@ def build_index():
             "source": d.metadata["source"],
             "chunk": d.metadata["chunk"],
             "section": d.metadata.get("section", ""),
+            "parent": d.metadata.get("parent"),
         }
         for d in documents
     ]
     (INDEX_DIR / "chunks.json").write_text(
         json.dumps(chunks, ensure_ascii=False, indent=1), encoding="utf-8"
     )
+    # 父块清单：检索命中子块后，用它回溯完整小节
+    (INDEX_DIR / "parents.json").write_text(
+        json.dumps(parents, ensure_ascii=False, indent=1), encoding="utf-8"
+    )
 
     global _vectorstore
     _vectorstore = vs
-    print(f"[RAG] 索引已保存到 {INDEX_DIR}（含 chunks.json）")
+    print(f"[RAG] 索引已保存到 {INDEX_DIR}（含 chunks.json / parents.json）")
     return True
 
 
@@ -254,9 +283,14 @@ def search_knowledge(query: str) -> str:
 
             search_query = rewrite(query)
 
-        # 第二步：召回 10 条候选 → 重排序精排 → 取前 3 条喂给模型
+        # 第二步：召回 10 条候选 → 重排序精排 → 取前 3 条
+        # 第三步：把子块回溯成父块（整节），给模型更完整的上下文
         results = get_retriever().search(
-            search_query, k=3, mode="hybrid", rerank=RERANK_ENABLED
+            search_query,
+            k=3,
+            mode="hybrid",
+            rerank=RERANK_ENABLED,
+            parent_context=PARENT_CONTEXT_ENABLED,
         )
     except FileNotFoundError as e:
         return str(e)

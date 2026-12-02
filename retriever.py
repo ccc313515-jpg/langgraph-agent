@@ -46,6 +46,7 @@ class HybridRetriever:
 
     def __init__(self):
         self.chunks = self._load_chunks()
+        self.parents = self._load_parents()
         self.corpus_tokens = [tokenize(c["text"]) for c in self.chunks]
         # BM25Okapi 需要整个语料库的统计信息（文档频率、平均长度）
         self.bm25 = BM25Okapi(self.corpus_tokens) if self.corpus_tokens else None
@@ -57,6 +58,13 @@ class HybridRetriever:
         path = INDEX_DIR / "chunks.json"
         if not path.exists():
             raise FileNotFoundError("缺少 chunks.json，请先重新运行：python build_index.py")
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def _load_parents(self):
+        """父块清单（整节）。没有就退化成只用子块，不影响检索。"""
+        path = INDEX_DIR / "parents.json"
+        if not path.exists():
+            return []
         return json.loads(path.read_text(encoding="utf-8"))
 
     @property
@@ -110,6 +118,7 @@ class HybridRetriever:
         mode: str = "hybrid",
         pool: int = DEFAULT_POOL,
         rerank: bool = False,
+        parent_context: bool = False,
     ):
         """检索入口。
 
@@ -119,7 +128,9 @@ class HybridRetriever:
           - "hybrid" 两路召回 + 加权 RRF 融合（默认）
         rerank:
           是否在召回之后再用 Cross-Encoder 精排一次（两段式：召回 → 重排序）
-        返回：[{idx, text, source, chunk, score[, rerank_score]}, ...]
+        parent_context:
+          是否把命中的子块回溯成父块（整节）再返回，用于给模型更完整的上下文
+        返回：[{idx, text, source, chunk, score[, rerank_score][, parent, child_text]}, ...]
         """
         if mode == "vector":
             fused = [(idx, 0.0) for idx in self._vector_rank(query, pool)]
@@ -145,16 +156,52 @@ class HybridRetriever:
                     "text": chunk["text"],
                     "source": chunk["source"],
                     "chunk": chunk["chunk"],
+                    "parent": chunk.get("parent"),
                     "score": round(score, 4),
                 }
             )
 
+        # 回溯父块会把同一节的多个子块合并成一个，候选池要放大，否则会不够 k 条
+        candidate_n = pool if parent_context else k
         if rerank:
             # 延迟导入：reranker 只在这里用到，没必要一上来就加载 1.1GB 模型
             from reranker import rerank as rerank_chunks
 
-            return rerank_chunks(query, results, top_n=k)
-        return results[:k]
+            picked = rerank_chunks(query, results, top_n=candidate_n)
+        else:
+            picked = results[:candidate_n]
+
+        if parent_context and self.parents:
+            return self._attach_parent(picked, k)
+        return picked[:k]
+
+    def _attach_parent(self, results, k: int):
+        """把命中的子块回溯成它所在的父块（整节），同一节只保留一次。
+
+        子块负责"找得准"，父块负责"给得全"：模型拿到一整节，
+        才不会出现"答了是什么、接不上怎么解决"的断章。
+        """
+        by_idx = {p["idx"]: p for p in self.parents}
+        out, seen = [], set()
+        for r in results:
+            pid = r.get("parent")
+            if pid is None or pid in seen:
+                continue
+            parent = by_idx.get(pid)
+            if parent is None:
+                continue
+            seen.add(pid)
+            out.append(
+                {
+                    **r,
+                    "text": parent["text"],
+                    "parent": pid,
+                    "child_text": r["text"],
+                }
+            )
+            if len(out) >= k:
+                break
+        return out or results
 
 
 _retriever = None
