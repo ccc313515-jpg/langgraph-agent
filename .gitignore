@@ -8,3 +8,5 @@ vectorstore*/
 *.pkl
 models/
 notes/
+job-kb/
+*.docx
