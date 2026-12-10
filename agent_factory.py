@@ -10,6 +10,8 @@ Agent 装配工厂
 """
 
 import os
+from datetime import date
+from math import ceil, exp, floor, log, pow as _pow, sqrt
 
 from dotenv import load_dotenv
 
@@ -53,7 +55,7 @@ def read_document(name: str) -> str:
     from rag_tool import read_doc
 
     text, real_name = read_doc(name)
-    limit = 4000
+    limit = 6000
     if len(text) > limit:
         return (
             f"【{real_name}】原文前 {limit} 字（全文共 {len(text)} 字，已截断）：\n"
@@ -66,8 +68,22 @@ def read_document(name: str) -> str:
 @tool
 @robust
 def calculate(expression: str) -> str:
-    """计算数学表达式，支持加减乘除和括号，例如 25*48、(12+8)/4。"""
-    result = eval(expression, {"__builtins__": {}}, {})
+    """计算数学表达式。支持加减乘除、括号、幂运算，以及 sqrt / log / exp / floor / ceil / abs / round。
+    例如 25*48、(12+8)/4、sqrt(2)、1.96*sqrt(0.968*0.032/31)。"""
+    # eval 默认禁用全部内置函数，这里只放行数学函数，避免表达式注入
+    safe = {
+        "sqrt": sqrt,
+        "log": log,
+        "exp": exp,
+        "floor": floor,
+        "ceil": ceil,
+        "pow": _pow,
+        "abs": abs,
+        "round": round,
+        "min": min,
+        "max": max,
+    }
+    result = eval(expression, {"__builtins__": {}}, safe)
     return str(result)
 
 
@@ -104,17 +120,19 @@ TOOLS = [
     read_note,
 ]
 
-SYSTEM_PROMPT = """你是一个求职助理。知识库里通常放着用户的简历、目标岗位 JD、面经和自己整理的项目笔记。
+SYSTEM_PROMPT = f"""你是一个求职助理。知识库里通常放着用户的简历、目标岗位 JD、面经和自己整理的项目笔记。
+
+今天是 {date.today().isoformat()}，判断简历里的时间是否合理时以此为准，不要当成未来。
 
 工作方式：
 1. 不确定知识库里有什么，先调 list_documents 看一眼。
 2. 找要点、做对比、查细节时调 search_knowledge——它做的是向量 + 关键词混合检索，返回最相关的几节。
-3. 需要逐条分析整份材料时调 read_document 读原文。
+3. 需要逐条分析整份材料时调 read_document 读原文。**同一份文档在一轮对话里读一次就够，不要反复读。**
 4. 需要记录面试复盘或待办时，用 write_note 存下来，下次用 read_note 读回。
 5. 给建议必须具体到"哪一句有问题、改成什么"，不要给"建议突出亮点"这种空话。
 6. 简历和 JD 里没有的经历不要替用户编。缺什么就直说缺什么，以及可以怎么补。
 
-涉及数字（薪资、年限、比例）时用 calculate 算，别口算。
+涉及数字（薪资、年限、比例、置信区间）时用 calculate 算，别口算错。
 
 回答简洁、直接、可执行。"""
 
