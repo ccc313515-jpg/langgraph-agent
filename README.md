@@ -93,6 +93,8 @@ agent-project/
 ├── native_fc_demo.py    # 学习用：不依赖框架的手写 Function Calling 循环
 ├── docs/                # 知识库原始文档（5 篇 → 38 小节 / 42 子块）
 ├── templates/求职知识库/  # 另一套语料模板：简历 / JD / 面经 / 项目笔记（占位符待填）
+├── examples/求职知识库示例/ # 填好的脱敏示例，可直接跑「简历 vs JD 对照」
+├── job-kb/              # ← 你自己的求职资料放这里（gitignore，不进仓库）
 ├── eval/                # 检索评测：标注题集 + 四模式对比 + 权重扫描 + 消融实验
 ├── models/              # 本地模型（gitignore，约 1.2 GB）
 ├── vectorstore/         # FAISS 索引 + chunks.json（gitignore）
@@ -213,6 +215,17 @@ python main.py
 [最终] 最要紧的一件事：JD 是空的。现在这份简历是按 Agent 开发岗写的，投数通测试等于用错弹药……
        缺数通测试的「证据」，这是硬伤…… 建议用 Wireshark 抓一次 OSPF Hello 报文，写成……
 ```
+
+仓库里带了一份**填好的脱敏示例**（`examples/求职知识库示例/`：一份投「实施交付工程师」的简历 + 真实 JD + 预测面经），不填任何东西就能跑通这条链路：
+
+```powershell
+$env:DOCS_DIR="...\examples\求职知识库示例"
+$env:INDEX_DIR="...\vectorstore_job"
+python build_index.py
+python main.py
+```
+
+跑出来的结论长这样（原文见该目录的 `说明.md`）：模型逐条对着 JD 判定，把问题分成两类——「写不好的」（实习经历全是抽象词、工单写成了"整理"）和「真没有的」（VPN 列了但无实操、客户培训零证据、无网络安全证书）。**后者改措辞补不了，只能真去做。**
 
 ---
 
