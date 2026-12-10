@@ -34,15 +34,33 @@ NOTES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "notes")
 
 @tool
 @robust
-def get_weather(city: str) -> str:
-    """查询指定城市的当前天气。输入城市名称，例如 福州、北京、上海、东京。"""
-    mock = {
-        "福州": "24℃，多云，东南风2级",
-        "北京": "12℃，晴，北风3级",
-        "上海": "20℃，小雨",
-        "东京": "18℃，晴转多云",
-    }
-    return mock.get(city, f"暂无 {city} 的天气数据")
+def list_documents() -> str:
+    """列出知识库里有哪些文档。不确定用户提供了哪些资料、或想确认文件是否存在时先用它。"""
+    from rag_tool import DOCS_DIR, list_docs
+
+    items = list_docs()
+    if not items:
+        return f"知识库目录 {DOCS_DIR} 里还没有文档。"
+    lines = [f"- {name}（{size / 1024:.0f} KB）" for name, size in items]
+    return "知识库里的文档：\n" + "\n".join(lines)
+
+
+@tool
+@robust
+def read_document(name: str) -> str:
+    """读取知识库里某份文档的完整原文，用于逐条分析简历或 JD。
+    输入文件名，可以只给部分名字，例如 我的简历、JD、面经。"""
+    from rag_tool import read_doc
+
+    text, real_name = read_doc(name)
+    limit = 4000
+    if len(text) > limit:
+        return (
+            f"【{real_name}】原文前 {limit} 字（全文共 {len(text)} 字，已截断）：\n"
+            + text[:limit]
+            + "\n...（内容过长，已截断）"
+        )
+    return f"【{real_name}】\n{text}"
 
 
 @tool
@@ -77,16 +95,28 @@ def read_note(title: str) -> str:
         return f.read()
 
 
-TOOLS = [get_weather, calculate, write_note, read_note, search_knowledge]
+TOOLS = [
+    list_documents,
+    read_document,
+    search_knowledge,
+    calculate,
+    write_note,
+    read_note,
+]
 
-SYSTEM_PROMPT = (
-    "你是一个会用工具的助手。"
-    "需要天气就调 get_weather，需要算数就调 calculate，"
-    "需要记录或读取笔记就调 write_note / read_note。"
-    "如果用户问的是专业知识、文档内容这类问题，先调 search_knowledge 查本地知识库，"
-    "并基于检索结果回答；知识库里没有的内容，如实说不知道，不要编。"
-    "回答简洁清楚。"
-)
+SYSTEM_PROMPT = """你是一个求职助理。知识库里通常放着用户的简历、目标岗位 JD、面经和自己整理的项目笔记。
+
+工作方式：
+1. 不确定知识库里有什么，先调 list_documents 看一眼。
+2. 找要点、做对比、查细节时调 search_knowledge——它做的是向量 + 关键词混合检索，返回最相关的几节。
+3. 需要逐条分析整份材料时调 read_document 读原文。
+4. 需要记录面试复盘或待办时，用 write_note 存下来，下次用 read_note 读回。
+5. 给建议必须具体到"哪一句有问题、改成什么"，不要给"建议突出亮点"这种空话。
+6. 简历和 JD 里没有的经历不要替用户编。缺什么就直说缺什么，以及可以怎么补。
+
+涉及数字（薪资、年限、比例）时用 calculate 算，别口算。
+
+回答简洁、直接、可执行。"""
 
 # 最大递归轮次熔断：防止模型一直调工具停不下来
 RECURSION_LIMIT = 15

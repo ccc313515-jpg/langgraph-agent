@@ -15,6 +15,8 @@
 | 能力 | 实现 | 说明 |
 |---|---|---|
 | 工具调用 | LangGraph `tools` 节点 + `@tool` | 模型自主决定调哪个工具、传什么参数 |
+| 工具集 | `list_documents` / `read_document` / `search_knowledge` / `calculate` / `write_note` / `read_note` | 全部操作真实数据，无写死的模拟返回 |
+| 语料可切换 | `DOCS_DIR` / `INDEX_DIR` 环境变量 | 同一套代码挂不同知识库（技术笔记 / 求职资料），互不覆盖 |
 | ReAct 循环 | `create_agent` 编译出的有环图 | 思考 → 调工具 → 观察 → 再思考，直到给出最终答案 |
 | 多轮记忆 | `MemorySaver` + `thread_id` | 同一会话内记住上文，不同会话彼此隔离 |
 | 知识库问答 | FAISS + BGE 中文嵌入 | 检索本地文档片段作为上下文，减少幻觉 |
@@ -42,7 +44,8 @@ flowchart LR
 
     AG -->|"无 tool_calls"| ANS["最终回答"]
 
-    TN --> W["get_weather"]
+    TN --> E["list_documents<br/>列出知识库文档"]
+    TN --> D["read_document<br/>读简历 / JD 原文"]
     TN --> C["calculate"]
     TN --> N["write_note / read_note"]
     TN --> K["search_knowledge"]
@@ -89,6 +92,7 @@ agent-project/
 ├── download_model.py    # 从魔搭下载模型（嵌入 / 重排序）
 ├── native_fc_demo.py    # 学习用：不依赖框架的手写 Function Calling 循环
 ├── docs/                # 知识库原始文档（5 篇 → 38 小节 / 42 子块）
+├── templates/求职知识库/  # 另一套语料模板：简历 / JD / 面经 / 项目笔记（占位符待填）
 ├── eval/                # 检索评测：标注题集 + 四模式对比 + 权重扫描 + 消融实验
 ├── models/              # 本地模型（gitignore，约 1.2 GB）
 ├── vectorstore/         # FAISS 索引 + chunks.json（gitignore）
@@ -170,6 +174,45 @@ REWRITE=0 RERANK=1 python main.py      # Windows CMD 用 set REWRITE=0
 ```
 
 Windows PowerShell 里写法是 `$env:REWRITE="0"; $env:RERANK="1"; python main.py`。
+
+### 6. 换成自己的语料（求职场景）
+
+`docs/` 里现在是技术笔记，检索指标都是在这套语料上测的。想让它变成**求职助理**——读你的简历、对着 JD 挑毛病、按面经出题——不用改代码，换两个目录即可：
+
+```powershell
+# 1. 把模板复制一份，填上自己的资料
+Copy-Item -Recurse templates\求职知识库 C:\Users\你\job-kb
+
+# 2. 指向新语料 + 独立索引目录，重建
+$env:DOCS_DIR="C:\Users\你\job-kb"
+$env:INDEX_DIR="C:\Users\你\job-kb-index"
+python build_index.py
+python main.py
+```
+
+`DOCS_DIR` 决定读哪批文档，`INDEX_DIR` 决定索引写到哪。两个一起换，求职库和技术笔记库就互不覆盖；清掉环境变量即回到 `docs/` + `vectorstore/`。
+
+配套的工具也换过了：`get_weather`（模拟数据）已删除，改成两个真工具——
+
+| 工具 | 作用 |
+|---|---|
+| `list_documents` | 列出知识库里有哪几份文档，模型据此决定读哪个 |
+| `read_document` | 读某份文档的完整原文（支持 .md / .txt / .pdf），用于逐条改简历 |
+| `search_knowledge` | 混合检索，用于找要点、做对照 |
+| `write_note` / `read_note` | 面试复盘存成笔记，下次读回 |
+
+系统提示词也改成了求职助理的工作流：先看有什么 → 再检索或读原文 → 给「改哪一句、改成什么」的具体建议 → 简历里没有的经历不许编。
+
+实测一轮（投数通测试岗）：
+
+```
+[调用] list_documents {}
+[调用] read_document {'name': '我的简历'}
+[调用] read_document {'name': '目标岗位JD'}
+[调用] read_document {'name': '面经汇总'}
+[最终] 最要紧的一件事：JD 是空的。现在这份简历是按 Agent 开发岗写的，投数通测试等于用错弹药……
+       缺数通测试的「证据」，这是硬伤…… 建议用 Wireshark 抓一次 OSPF Hello 报文，写成……
+```
 
 ---
 
@@ -481,10 +524,11 @@ Cross-Encoder 反过来：把「问题 + 候选片段」拼成一个输入送进
 - 改写的进一步用法：多查询扩展（一次生成 2~3 个改写，分别召回后合并）、HyDE（先让模型写一段假答案再检索）
 - 持久化记忆：`MemorySaver` → `SqliteSaver`，重启不丢会话
 - 部署：FastAPI 包一层 HTTP 接口，或 Streamlit Community Cloud
+- 语料切到求职资料后，把「简历 vs JD」做成一个固定流程：先抽 JD 的硬性要求，再逐条对简历打勾/打叉
 
 ---
 
 ## 八、说明
 
-- 天气工具为模拟数据，用于演示工具调用链路；接入真实 API（如和风天气）只需替换 `get_weather` 内部实现。
-- `docs/` 内的示例文档为自整理的 Agent / RAG 面试知识点，可替换为任意自己的资料。
+- 工具集里没有模拟数据：早期用于演示的 `get_weather`（写死返回值）已移除，换成 `list_documents` / `read_document` 两个真实读写知识库的工具。要做别的场景，改 `agent_factory.py` 里的 `TOOLS` 即可。
+- `docs/` 内的示例文档为自整理的 Agent / RAG 面试知识点，可替换为任意自己的资料；`templates/求职知识库/` 提供了求职场景的语料模板，配合 `DOCS_DIR` / `INDEX_DIR` 两个环境变量切换，详见 §四.6。

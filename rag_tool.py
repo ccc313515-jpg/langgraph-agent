@@ -25,8 +25,10 @@ from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_community.vectorstores import FAISS
 
 BASE_DIR = Path(__file__).parent
-DOCS_DIR = BASE_DIR / "docs"
-INDEX_DIR = BASE_DIR / "vectorstore"
+# 知识库目录和索引目录都可以用环境变量换掉，
+# 这样同一套代码可以挂不同的语料（技术笔记 / 求职资料），互不干扰
+DOCS_DIR = Path(os.getenv("DOCS_DIR", str(BASE_DIR / "docs")))
+INDEX_DIR = Path(os.getenv("INDEX_DIR", str(BASE_DIR / "vectorstore")))
 
 # BGE-small-zh-v1.5：中文小模型，约 95MB，CPU 上跑得动，效果够用
 # 优先用 download_model.py 下到 models/ 里的本地副本，没有才退回在线模型名
@@ -84,7 +86,7 @@ def get_embeddings():
 
 
 def load_documents():
-    """读取 docs/ 下所有 txt / md / pdf，返回 [(文本, 来源), ...]"""
+    """读取知识库目录下所有 txt / md / pdf，返回 [(文本, 来源), ...]"""
     items = []
     if not DOCS_DIR.exists():
         return items
@@ -106,6 +108,52 @@ def load_documents():
         except Exception as e:
             print(f"[RAG] 跳过 {p.name}：{e}")
     return items
+
+
+def list_docs():
+    """列出知识库里有哪几份文档，返回 [(相对路径, 字节数), ...]"""
+    if not DOCS_DIR.exists():
+        return []
+    out = []
+    for p in sorted(DOCS_DIR.rglob("*")):
+        if p.is_file() and p.suffix.lower() in (".txt", ".md", ".pdf"):
+            try:
+                out.append((str(p.relative_to(DOCS_DIR)), p.stat().st_size))
+            except Exception:
+                continue
+    return out
+
+
+def read_doc(name: str):
+    """按文件名读一份文档的完整原文，返回 (文本, 实际文件名)。
+
+    只按文件名匹配（支持部分匹配），不接受路径，避免越界读到知识库外面的文件。
+    """
+    if not DOCS_DIR.exists():
+        raise FileNotFoundError(f"知识库目录不存在：{DOCS_DIR}")
+
+    needle = (name or "").strip().lower()
+    if not needle:
+        raise ValueError("请提供文件名")
+
+    target = None
+    for p in sorted(DOCS_DIR.rglob("*")):
+        if p.is_file() and p.suffix.lower() in (".txt", ".md", ".pdf"):
+            fname = p.name.lower()
+            if fname == needle or needle in fname:
+                target = p
+                break
+    if target is None:
+        raise FileNotFoundError(f"知识库里没有找到「{name}」")
+
+    if target.suffix.lower() == ".pdf":
+        from pypdf import PdfReader
+
+        reader = PdfReader(str(target))
+        text = "\n".join((page.extract_text() or "") for page in reader.pages)
+    else:
+        text = target.read_text(encoding="utf-8", errors="ignore")
+    return text, target.name
 
 
 def _markdown_sections(text: str):
