@@ -44,7 +44,7 @@ REPO_URL = "https://github.com/ccc313515-jpg/langgraph-agent"
 # ---------- 云端适配 2：首次启动自动建库 ----------
 @st.cache_resource
 def ensure_index() -> bool:
-    """没有索引就现场建一个（下载 BGE 小模型 ~95MB + 向量化 42 个子块）"""
+    """没有索引就现场建一个（下载 BGE 小模型 ~95MB + 向量化 106 个子块）"""
     import rag_tool
 
     if (rag_tool.INDEX_DIR / "index.faiss").exists():
@@ -101,7 +101,7 @@ with st.sidebar:
 
     st.divider()
     st.caption(
-        "默认知识库是 docs/ 下的 5 篇技术笔记；"
+        "默认知识库是 docs/ 下的 10 篇技术笔记；"
         "换 `DOCS_DIR` / `INDEX_DIR` 可切换成自己的语料（如求职资料）。"
     )
 
@@ -114,9 +114,10 @@ if not st.session_state.messages:
         "试试这些问题：\n\n"
         "- RAG 的切块策略怎么选？\n"
         "- checkpointer 是干什么的？\n"
+        "- TCP 为什么是三次握手而不是两次？\n"
         "- 知识库里有哪些资料？\n"
         "- 缓存雪崩和缓存击穿有什么区别？\n"
-        "- 帮我算一下 1.96*sqrt(0.968*0.032/31)"
+        "- 帮我算一下 1.96*sqrt(0.935*0.065/31)"
     )
 
 # 历史消息

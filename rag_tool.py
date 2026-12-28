@@ -56,7 +56,7 @@ RERANK_ENABLED = os.getenv("RERANK", "0") not in ("0", "false", "False")
 # 查询改写默认开启；设 REWRITE=0 关掉（会省一次 LLM 调用）
 REWRITE_ENABLED = os.getenv("REWRITE", "1") not in ("0", "false", "False")
 
-# 分层索引默认关闭：本语料每节只有三四百字，父块≈子块，实测指标不变、上下文多 8%。长文档场景设 PARENT=1 打开
+# 分层索引默认关闭：本语料每节只有三四百字，父块≈子块，实测指标不变、上下文多 13%。长文档场景设 PARENT=1 打开
 PARENT_CONTEXT_ENABLED = os.getenv("PARENT", "0") not in ("0", "false", "False")
 
 # Markdown 标题行，例如 "## 3. 缓存雪崩"
