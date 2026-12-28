@@ -30,7 +30,7 @@ load_dotenv()
 # 改写结果缓存：评测要重复跑，缓存下来既省钱又能保证结果可复现
 CACHE_PATH = Path(__file__).parent / "eval" / "rewrite_cache.json"
 
-SYSTEM_PROMPT = """你是检索查询改写器，服务于一个中文技术笔记知识库（Agent/RAG、MySQL、HTTP、Git、Redis）。
+SYSTEM_PROMPT = """你是检索查询改写器，服务于一个中文个人知识库。
 
 把用户的口语化提问改写成适合关键词检索的查询。规则：
 1. 补齐专业术语：用户说"查得慢"可能是"索引失效/慢查询"，说"记不住上文"可能是"多轮记忆/checkpointer"。
@@ -38,6 +38,32 @@ SYSTEM_PROMPT = """你是检索查询改写器，服务于一个中文技术笔�
 3. 输出用空格分隔的关键词或短语，总长不超过 30 个字。
 4. 只输出改写后的查询本身，不要解释、不要回答、不要加引号或标点。
 5. 如果原问题已经很专业，就原样输出。"""
+
+
+def _system_prompt() -> str:
+    """按当前知识库的文档名补一句领域提示。
+
+    改写器需要知道"这个库在讲什么"才能把口语翻对：库里是技术笔记时
+    "记不住上文"要改成"多轮记忆"，换成了求职资料就该改成"项目经历 面试 自我介绍"。
+    提示词跟着 DOCS_DIR 里的文档名走，换语料不用改代码。
+    """
+    try:
+        from rag_tool import DOCS_DIR
+
+        if DOCS_DIR.exists():
+            names = [
+                p.name for p in sorted(DOCS_DIR.iterdir())
+                if p.is_file() and p.suffix.lower() in (".md", ".txt", ".pdf")
+            ]
+            if names:
+                return (
+                    SYSTEM_PROMPT
+                    + "\n\n当前知识库的文档有（据此判断领域）："
+                    + "、".join(names[:10])
+                )
+        return SYSTEM_PROMPT
+    except Exception:
+        return SYSTEM_PROMPT
 
 _llm = None
 _cache = None
@@ -97,7 +123,7 @@ def rewrite(query: str, use_cache: bool = True) -> str:
 
     try:
         resp = _get_llm().invoke(
-            [("system", SYSTEM_PROMPT), ("user", query)]
+            [("system", _system_prompt()), ("user", query)]
         )
         out = (resp.content or "").strip().strip('"').strip("'")
         # 改写结果异常（空、过长、像一段解释）就放弃

@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>数据流程图 · LangGraph 智能知识检索助手</title>
+<style>
+  :root { --ink:#222; --line:#c9ced6; }
+  body { font-family: "Microsoft YaHei","PingFang SC",sans-serif; margin: 26px auto; max-width: 1040px; color: var(--ink); line-height: 1.6; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  h2 { font-size: 16px; margin: 30px 0 10px; border-left: 4px solid #1a73e8; padding-left: 9px; }
+  .meta { font-size: 12.5px; color: #666; margin: 0 0 4px; }
+  figure { margin: 10px 0 6px; }
+  figcaption { font-size: 12.5px; color: #666; margin-top: 6px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; margin: 10px 0 22px; }
+  th, td { border: 1px solid #cfd6e0; padding: 6px 9px; text-align: left; vertical-align: top; }
+  th { background: #f2f6fc; font-weight: 600; }
+  code { font-family: Consolas,monospace; font-size: 12.5px; background: #f4f5f7; padding: 1px 4px; border-radius: 3px; }
+  .hint { font-size: 12.5px; color: #777; }
+  @media print { body { margin: 10mm; max-width: none; } .page-break { page-break-before: always; } }
+</style>
+</head>
+<body>
+
+<h1>数据流程图 · LangGraph 智能知识检索助手</h1>
+<p class="meta">对象系统：agent-project（Python + LangGraph + DeepSeek + FAISS/BGE）　|　编制日期：2026-12-12　|　图法：数据流程图（DFD），外部实体 / 加工 / 数据存储 / 数据流</p>
+
+<!-- ============ 图 1 顶层图 ============ -->
+<h2>图 1　顶层图（上下文图）</h2>
+<figure>
+<svg viewBox="0 0 900 340" width="100%" style="max-width:900px" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arw1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#37474f"/>
+    </marker>
+  </defs>
+
+  <!-- E1 用户 -->
+  <rect x="40" y="130" width="160" height="80" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.6"/>
+  <text x="120" y="166" text-anchor="middle" font-size="14" font-weight="600">用户</text>
+  <text x="120" y="187" text-anchor="middle" font-size="11" fill="#5a6b82">求职者 / 使用者</text>
+
+  <!-- 0 加工 -->
+  <rect x="370" y="112" width="250" height="116" rx="18" fill="#fff3e0" stroke="#e8710a" stroke-width="1.8"/>
+  <text x="495" y="158" text-anchor="middle" font-size="14" font-weight="600">0　智能知识检索助手</text>
+  <text x="495" y="180" text-anchor="middle" font-size="11" fill="#8a5a1f">LangGraph Agent + RAG</text>
+  <text x="495" y="200" text-anchor="middle" font-size="11" fill="#8a5a1f">CLI / Streamlit 两个入口</text>
+
+  <!-- E2 DeepSeek -->
+  <rect x="730" y="130" width="150" height="80" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.6"/>
+  <text x="805" y="164" text-anchor="middle" font-size="14" font-weight="600">DeepSeek API</text>
+  <text x="805" y="185" text-anchor="middle" font-size="11" fill="#5a6b82">大模型服务</text>
+
+  <!-- 数据流 -->
+  <line x1="200" y1="158" x2="366" y2="158" stroke="#37474f" stroke-width="1.5" marker-end="url(#arw1)"/>
+  <text x="283" y="150" text-anchor="middle" font-size="11.5" fill="#37474f">提问、待检索的文档</text>
+
+  <line x1="366" y1="196" x2="204" y2="196" stroke="#37474f" stroke-width="1.5" marker-end="url(#arw1)"/>
+  <text x="283" y="216" text-anchor="middle" font-size="11.5" fill="#37474f">回答、工具调用过程、笔记</text>
+
+  <line x1="620" y1="156" x2="726" y2="156" stroke="#37474f" stroke-width="1.5" marker-end="url(#arw1)"/>
+  <text x="673" y="148" text-anchor="middle" font-size="11.5" fill="#37474f">对话上下文</text>
+
+  <line x1="726" y1="192" x2="624" y2="192" stroke="#37474f" stroke-width="1.5" marker-end="url(#arw1)"/>
+  <text x="666" y="212" text-anchor="middle" font-size="11.5" fill="#37474f">调用意图 / 回答</text>
+
+  <text x="450" y="290" text-anchor="middle" font-size="11.5" fill="#888">说明：本地知识库、索引与笔记属于系统内部数据存储，在顶层图中不展开，见图 2。</text>
+</svg>
+<figcaption>图 1　顶层图：系统与两个外部实体的数据交换。</figcaption>
+</figure>
+
+<!-- ============ 图 2 第 0 层 ============ -->
+<h2 class="page-break">图 2　第 0 层数据流程图（在线问答）</h2>
+<figure>
+<svg viewBox="0 0 900 790" width="100%" style="max-width:900px" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arw2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#37474f"/>
+    </marker>
+  </defs>
+
+  <!-- E1 用户 -->
+  <rect x="375" y="30" width="150" height="60" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.6"/>
+  <text x="450" y="66" text-anchor="middle" font-size="13.5" font-weight="600">用户</text>
+
+  <!-- P1 -->
+  <rect x="375" y="140" width="180" height="70" rx="12" fill="#fff3e0" stroke="#e8710a" stroke-width="1.7"/>
+  <text x="465" y="168" text-anchor="middle" font-size="13" font-weight="600">P1　会话管理</text>
+  <text x="465" y="190" text-anchor="middle" font-size="10.5" fill="#8a5a1f">thread 记忆 · 轮次熔断</text>
+
+  <!-- P2 -->
+  <rect x="375" y="255" width="180" height="70" rx="12" fill="#fff3e0" stroke="#e8710a" stroke-width="1.7"/>
+  <text x="465" y="283" text-anchor="middle" font-size="13" font-weight="600">P2　查询改写</text>
+  <text x="465" y="305" text-anchor="middle" font-size="10.5" fill="#8a5a1f">口语 → 检索语言</text>
+
+  <!-- P3 -->
+  <rect x="375" y="370" width="180" height="70" rx="12" fill="#fff3e0" stroke="#e8710a" stroke-width="1.7"/>
+  <text x="465" y="398" text-anchor="middle" font-size="13" font-weight="600">P3　混合检索</text>
+  <text x="465" y="420" text-anchor="middle" font-size="10.5" fill="#8a5a1f">向量 + BM25 · RRF 融合</text>
+
+  <!-- P5 -->
+  <rect x="375" y="485" width="180" height="70" rx="12" fill="#fff3e0" stroke="#e8710a" stroke-width="1.7"/>
+  <text x="465" y="513" text-anchor="middle" font-size="13" font-weight="600">P5　回答生成</text>
+  <text x="465" y="535" text-anchor="middle" font-size="10.5" fill="#8a5a1f">组装上下文 → 调用模型</text>
+
+  <!-- P4 -->
+  <rect x="375" y="600" width="180" height="70" rx="12" fill="#fff3e0" stroke="#e8710a" stroke-width="1.7"/>
+  <text x="465" y="628" text-anchor="middle" font-size="13" font-weight="600">P4　工具执行</text>
+  <text x="465" y="650" text-anchor="middle" font-size="10.5" fill="#8a5a1f">读文档 / 算数 / 读写笔记</text>
+
+  <!-- 数据存储 -->
+  <g stroke="#5f6368" stroke-width="1.5" fill="#f1f3f4">
+    <rect x="660" y="147" width="180" height="56"/>
+    <rect x="660" y="262" width="180" height="56"/>
+    <rect x="660" y="350" width="180" height="52"/>
+    <rect x="660" y="412" width="180" height="52"/>
+    <rect x="660" y="600" width="180" height="52"/>
+    <rect x="660" y="664" width="180" height="52"/>
+  </g>
+  <g stroke="#5f6368" stroke-width="1.5">
+    <line x1="698" y1="147" x2="698" y2="203"/>
+    <line x1="698" y1="262" x2="698" y2="318"/>
+    <line x1="698" y1="350" x2="698" y2="402"/>
+    <line x1="698" y1="412" x2="698" y2="464"/>
+    <line x1="698" y1="600" x2="698" y2="652"/>
+    <line x1="698" y1="664" x2="698" y2="716"/>
+  </g>
+  <g font-size="11" fill="#3c4043" text-anchor="middle">
+    <text x="679" y="180" font-weight="600">D6</text>
+    <text x="679" y="295" font-weight="600">D5</text>
+    <text x="679" y="381" font-weight="600">D2</text>
+    <text x="679" y="443" font-weight="600">D3</text>
+    <text x="679" y="631" font-weight="600">D1</text>
+    <text x="679" y="695" font-weight="600">D4</text>
+  </g>
+  <g font-size="11" fill="#3c4043">
+    <text x="712" y="170">会话状态（检查点）</text>
+    <text x="712" y="190" font-size="9.5" fill="#6b7280">MemorySaver（内存）</text>
+    <text x="712" y="285">查询改写缓存</text>
+    <text x="712" y="305" font-size="9.5" fill="#6b7280">rewrite_cache.json</text>
+    <text x="712" y="372">向量索引</text>
+    <text x="712" y="391" font-size="9.5" fill="#6b7280">index.faiss / index.pkl</text>
+    <text x="712" y="434">切块与父块元数据</text>
+    <text x="712" y="453" font-size="9.5" fill="#6b7280">chunks.json / parents.json</text>
+    <text x="712" y="622">知识库文档</text>
+    <text x="712" y="641" font-size="9.5" fill="#6b7280">docs/ 或 job-kb/</text>
+    <text x="712" y="686">笔记</text>
+    <text x="712" y="705" font-size="9.5" fill="#6b7280">notes/*.txt</text>
+  </g>
+
+  <!-- E2 DeepSeek -->
+  <rect x="660" y="492" width="180" height="56" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.6"/>
+  <text x="750" y="516" text-anchor="middle" font-size="12.5" font-weight="600">DeepSeek API</text>
+  <text x="750" y="536" text-anchor="middle" font-size="10.5" fill="#5a6b82">大模型服务（外部实体）</text>
+
+  <!-- 流：用户 <-> P1 -->
+  <line x1="455" y1="90" x2="455" y2="136" stroke="#37474f" stroke-width="1.5" marker-end="url(#arw2)"/>
+  <text x="462" y="118" font-size="11.5" fill="#37474f">提问</text>
+  <line x1="425" y1="140" x2="425" y2="94" stroke="#37474f" stroke-width="1.5" marker-end="url(#arw2)"/>
+  <text x="418" y="118" text-anchor="end" font-size="11.5" fill="#37474f">回答</text>
+
+  <!-- P1 -> P2 -->
+  <line x1="465" y1="210" x2="465" y2="251" stroke="#37474f" stroke-width="1.5" marker-end="url(#arw2)"/>
+  <text x="473" y="236" font-size="11.5" fill="#37474f">原始问题</text>
+
+  <!-- P2 -> P3 -->
+  <line x1="465" y1="325" x2="465" y2="366" stroke="#37474f" stroke-width="1.5" marker-end="url(#arw2)"/>
+  <text x="473" y="351" font-size="11.5" fill="#37474f">改写后查询</text>
+
+  <!-- P3 -> P5 -->
+  <line x1="465" y1="440" x2="465" y2="481" stroke="#37474f" stroke-width="1.5" marker-end="url(#arw2)"/>
+  <text x="473" y="466" font-size="11.5" fill="#37474f">Top-3 相关片段 + 出处</text>
+
+  <!-- P5 -> P4 -->
+  <line x1="465" y1="555" x2="465" y2="596" stroke="#37474f" stroke-width="1.5" marker-end="url(#arw2)"/>
+  <text x="473" y="581" font-size="11.5" fill="#37474f">工具调用：名称 + 参数</text>
+
+  <!-- P4 -> P5 回填 -->
+  <polyline points="375,635 300,635 300,520 371,520" fill="none" stroke="#37474f" stroke-width="1.5" marker-end="url(#arw2)"/>
+  <text x="294" y="588" text-anchor="end" font-size="11" fill="#37474f">工具结果（回填）</text>
+
+  <!-- P1 <-> D6 -->
+  <line x1="555" y1="175" x2="656" y2="175" stroke="#37474f" stroke-width="1.5" marker-end="url(#arw2)"/>
+  <text x="605" y="167" text-anchor="middle" font-size="11" fill="#37474f">历史消息（读写）</text>
+
+  <!-- P2 <-> D5 -->
+  <line x1="555" y1="290" x2="656" y2="290" stroke="#37474f" stroke-width="1.5" marker-end="url(#arw2)"/>
+  <text x="605" y="282" text-anchor="middle" font-size="11" fill="#37474f">缓存命中即复用</text>
+
+  <!-- P3 <-> D2 -->
+  <line x1="555" y1="376" x2="656" y2="376" stroke="#37474f" stroke-width="1.5" marker-end="url(#arw2)"/>
+  <text x="605" y="368" text-anchor="middle" font-size="11" fill="#37474f">读取向量索引</text>
+
+  <!-- P3 <-> D3 -->
+  <line x1="555" y1="428" x2="656" y2="428" stroke="#37474f" stroke-width="1.5" marker-end="url(#arw2)"/>
+  <text x="605" y="446" text-anchor="middle" font-size="11" fill="#37474f">读取切块与父块</text>
+
+  <!-- P5 <-> DeepSeek -->
+  <line x1="555" y1="506" x2="656" y2="506" stroke="#37474f" stroke-width="1.5" marker-end="url(#arw2)"/>
+  <text x="605" y="498" text-anchor="middle" font-size="11" fill="#37474f">上下文 + 工具定义</text>
+  <line x1="656" y1="540" x2="559" y2="540" stroke="#37474f" stroke-width="1.5" marker-end="url(#arw2)"/>
+  <text x="605" y="558" text-anchor="middle" font-size="11" fill="#37474f">调用意图 / 回答</text>
+
+  <!-- P4 -> D1 -->
+  <line x1="555" y1="614" x2="656" y2="614" stroke="#37474f" stroke-width="1.5" marker-end="url(#arw2)"/>
+  <text x="605" y="606" text-anchor="middle" font-size="11" fill="#37474f">列目录 / 读原文</text>
+
+  <!-- P4 -> D4 -->
+  <polyline points="490,670 490,690 656,690" fill="none" stroke="#37474f" stroke-width="1.5" marker-end="url(#arw2)"/>
+  <text x="545" y="683" font-size="11" fill="#37474f">写 / 读笔记</text>
+
+  <!-- 图例 -->
+  <g transform="translate(40,45)">
+    <rect x="0" y="0" width="220" height="146" fill="#fff" stroke="#d5dbe3" stroke-width="1"/>
+    <text x="12" y="20" font-size="11.5" font-weight="600" fill="#37474f">图例</text>
+    <rect x="12" y="32" width="34" height="18" rx="3" fill="#e8f0fe" stroke="#1a73e8"/>
+    <text x="56" y="45" font-size="11" fill="#37474f">外部实体</text>
+    <rect x="12" y="62" width="34" height="18" rx="6" fill="#fff3e0" stroke="#e8710a"/>
+    <text x="56" y="75" font-size="11" fill="#37474f">加工（处理）</text>
+    <g stroke="#5f6368" stroke-width="1.2" fill="#f1f3f4">
+      <rect x="12" y="92" width="34" height="18"/>
+      <line x1="22" y1="92" x2="22" y2="110"/>
+    </g>
+    <text x="56" y="105" font-size="11" fill="#37474f">Dn 数据存储</text>
+    <line x1="12" y1="130" x2="44" y2="130" stroke="#37474f" stroke-width="1.5" marker-end="url(#arw2)"/>
+    <text x="56" y="134" font-size="11" fill="#37474f">数据流（箭头为方向）</text>
+  </g>
+
+  <text x="450" y="752" text-anchor="middle" font-size="10.5" fill="#888">说明：D2 / D3 由离线加工 P6 生成（见图 3）；P3 内部还可分解为向量召回、关键词召回、RRF 融合、</text>
+  <text x="450" y="770" text-anchor="middle" font-size="10.5" fill="#888">重排序（默认关闭）与父块回溯（默认关闭）。</text>
+</svg>
+<figcaption>图 2　第 0 层：一次问答中数据在各加工与数据存储之间的流动。</figcaption>
+</figure>
+
+<!-- ============ 图 3 P6 分解 ============ -->
+<h2 class="page-break">图 3　加工 P6 的分解（离线建索引）</h2>
+<figure>
+<svg viewBox="0 0 1000 350" width="100%" style="max-width:1000px" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arw3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#37474f"/>
+    </marker>
+  </defs>
+
+  <!-- D1 -->
+  <g stroke="#5f6368" stroke-width="1.5" fill="#f1f3f4">
+    <rect x="30" y="145" width="180" height="62"/>
+  </g>
+  <line x1="70" y1="145" x2="70" y2="207" stroke="#5f6368" stroke-width="1.5"/>
+  <text x="50" y="181" text-anchor="middle" font-size="11" font-weight="600" fill="#3c4043">D1</text>
+  <text x="80" y="172" font-size="11" fill="#3c4043">知识库文档</text>
+  <text x="80" y="192" font-size="10" fill="#6b7280">md / txt / pdf</text>
+
+  <!-- 6.1 -->
+  <rect x="255" y="70" width="180" height="72" rx="12" fill="#fff3e0" stroke="#e8710a" stroke-width="1.7"/>
+  <text x="345" y="99" text-anchor="middle" font-size="12.5" font-weight="600">P6.1　加载与切分</text>
+  <text x="345" y="120" text-anchor="middle" font-size="10.5" fill="#8a5a1f">按 Markdown 标题成节</text>
+
+  <!-- 6.2 -->
+  <rect x="255" y="205" width="180" height="72" rx="12" fill="#fff3e0" stroke="#e8710a" stroke-width="1.7"/>
+  <text x="345" y="234" text-anchor="middle" font-size="12.5" font-weight="600">P6.2　段内二次切块</text>
+  <text x="345" y="255" text-anchor="middle" font-size="10.5" fill="#8a5a1f">250 字 / 重叠 50</text>
+
+  <!-- 6.3 -->
+  <rect x="500" y="130" width="175" height="72" rx="12" fill="#fff3e0" stroke="#e8710a" stroke-width="1.7"/>
+  <text x="587" y="159" text-anchor="middle" font-size="12.5" font-weight="600">P6.3　向量化</text>
+  <text x="587" y="180" text-anchor="middle" font-size="10.5" fill="#8a5a1f">BGE-small-zh-v1.5</text>
+
+  <!-- D2 -->
+  <g stroke="#5f6368" stroke-width="1.5" fill="#f1f3f4">
+    <rect x="745" y="58" width="185" height="62"/>
+  </g>
+  <line x1="785" y1="58" x2="785" y2="120" stroke="#5f6368" stroke-width="1.5"/>
+  <text x="765" y="94" text-anchor="middle" font-size="11" font-weight="600" fill="#3c4043">D2</text>
+  <text x="795" y="85" font-size="11" fill="#3c4043">向量索引</text>
+  <text x="795" y="105" font-size="10" fill="#6b7280">index.faiss / index.pkl</text>
+
+  <!-- D3 -->
+  <g stroke="#5f6368" stroke-width="1.5" fill="#f1f3f4">
+    <rect x="745" y="205" width="185" height="62"/>
+  </g>
+  <line x1="785" y1="205" x2="785" y2="267" stroke="#5f6368" stroke-width="1.5"/>
+  <text x="765" y="241" text-anchor="middle" font-size="11" font-weight="600" fill="#3c4043">D3</text>
+  <text x="795" y="232" font-size="11" fill="#3c4043">切块与父块元数据</text>
+  <text x="795" y="252" font-size="10" fill="#6b7280">chunks.json / parents.json</text>
+
+  <!-- 流 -->
+  <polyline points="210,166 235,166 235,106 251,106" fill="none" stroke="#37474f" stroke-width="1.5" marker-end="url(#arw3)"/>
+  <text x="228" y="120" text-anchor="end" font-size="11.5" fill="#37474f">原始文档</text>
+
+  <line x1="345" y1="142" x2="345" y2="201" stroke="#37474f" stroke-width="1.5" marker-end="url(#arw3)"/>
+  <text x="353" y="176" font-size="11.5" fill="#37474f">小节正文</text>
+
+  <polyline points="435,240 466,240 466,166 496,166" fill="none" stroke="#37474f" stroke-width="1.5" marker-end="url(#arw3)"/>
+  <text x="443" y="232" font-size="11.5" fill="#37474f">子块文本</text>
+
+  <polyline points="675,150 706,150 706,89 741,89" fill="none" stroke="#37474f" stroke-width="1.5" marker-end="url(#arw3)"/>
+  <text x="703" y="140" text-anchor="middle" font-size="11.5" fill="#37474f">向量</text>
+
+  <polyline points="435,258 700,258 700,238 741,238" fill="none" stroke="#37474f" stroke-width="1.5" marker-end="url(#arw3)"/>
+  <text x="520" y="250" font-size="11.5" fill="#37474f">父块 / 子块元数据</text>
+
+  <text x="500" y="320" text-anchor="middle" font-size="11" fill="#888">BM25 倒排表不落盘：运行时由 D3 的 chunks.json 现场分词构建，故本图不画存储。</text>
+</svg>
+<figcaption>图 3　加工 P6 的分解：文档如何变成可检索的索引。</figcaption>
+</figure>
+
+<!-- ============ 数据字典 ============ -->
+<h2 class="page-break">数据字典</h2>
+
+<h3 style="font-size:14px;margin:16px 0 6px">一、外部实体</h3>
+<table>
+<tr><th style="width:80px">编号</th><th style="width:160px">名称</th><th>说明</th></tr>
+<tr><td>E1</td><td>用户</td><td>提问者；把简历、JD、笔记等文档放进知识库目录；读取回答与笔记。</td></tr>
+<tr><td>E2</td><td>DeepSeek API</td><td>外部大模型服务，接收消息上下文与工具定义，返回工具调用意图或回答文本。</td></tr>
+</table>
+
+<h3 style="font-size:14px;margin:16px 0 6px">二、加工</h3>
+<table>
+<tr><th style="width:80px">编号</th><th style="width:160px">名称</th><th>输入 → 处理 → 输出</th></tr>
+<tr><td>P1</td><td>会话管理</td><td>提问 + D6 历史消息 → 按 thread 取检查点、判断轮次是否超限 → 原始问题 + 上下文</td></tr>
+<tr><td>P2</td><td>查询改写</td><td>原始问题 → 查 D5 缓存，未命中则调模型改写（失败/过长则回退原问题）→ 改写后查询</td></tr>
+<tr><td>P3</td><td>混合检索</td><td>改写后查询 + D2/D3 → 向量召回与 BM25 召回、加权 RRF 融合、可选重排序与父块回溯 → Top-3 片段</td></tr>
+<tr><td>P4</td><td>工具执行</td><td>工具名 + 参数 → 读 D1、读写 D4、算数 → 工具结果</td></tr>
+<tr><td>P5</td><td>回答生成</td><td>上下文 + 片段 + 工具结果 → 调 E2 → 回答文本或下一轮工具调用</td></tr>
+<tr><td>P6</td><td>索引构建（离线）</td><td>见「三、P6 的分解」</td></tr>
+<tr><td>P6.1</td><td>加载与切分</td><td>D1 原始文档 → 按标题成节、注入「文档 &gt; 章节」前戳 → 小节</td></tr>
+<tr><td>P6.2</td><td>段内二次切块</td><td>小节正文 → 递归切分为 250 字、重叠 50 的子块 → 子块文本 + 父块指针</td></tr>
+<tr><td>P6.3</td><td>向量化</td><td>子块文本 → BGE 编码（归一化）→ 向量</td></tr>
+</table>
+
+<h3 style="font-size:14px;margin:16px 0 6px">三、数据存储</h3>
+<table>
+<tr><th style="width:80px">编号</th><th style="width:190px">名称</th><th>内容与位置</th></tr>
+<tr><td>D1</td><td>知识库文档</td><td>Markdown / 文本 / PDF 原文。技术笔记在 <code>docs/</code>，求职资料在 <code>job-kb/</code>（可用 <code>DOCS_DIR</code> 切换）。</td></tr>
+<tr><td>D2</td><td>向量索引</td><td><code>vectorstore/index.faiss</code> + <code>index.pkl</code>，由 P6.3 写入。</td></tr>
+<tr><td>D3</td><td>切块与父块元数据</td><td><code>chunks.json</code>（子块 + 所属章节 + 父块指针）、<code>parents.json</code>（整节正文）。</td></tr>
+<tr><td>D4</td><td>笔记</td><td><code>notes/*.txt</code>，标题即文件名。</td></tr>
+<tr><td>D5</td><td>查询改写缓存</td><td><code>eval/rewrite_cache.json</code>，问题 → 改写结果，供无密钥复现评测。</td></tr>
+<tr><td>D6</td><td>会话状态</td><td>MemorySaver 内存检查点，按 thread_id 隔离；进程退出即释放。</td></tr>
+</table>
+
+<h3 style="font-size:14px;margin:16px 0 6px">四、主要数据流</h3>
+<table>
+<tr><th style="width:80px">编号</th><th style="width:230px">数据流</th><th>组成</th></tr>
+<tr><td>F1</td><td>提问</td><td>自然语言问题字符串 + thread_id</td></tr>
+<tr><td>F2</td><td>历史消息 / 检查点</td><td>消息列表（role、content、tool_calls、tool_call_id）</td></tr>
+<tr><td>F3</td><td>原始问题</td><td>字符串</td></tr>
+<tr><td>F4</td><td>改写后查询</td><td>字符串（≤64 token、单行；失败时为原问题）</td></tr>
+<tr><td>F5</td><td>Top-3 片段</td><td>[{片段文本, 出处（文档 &gt; 章节）, 分数}]</td></tr>
+<tr><td>F6</td><td>工具调用</td><td>工具名 + JSON 参数（如 {name:"read_document", args:{name:"我的简历"}}）</td></tr>
+<tr><td>F7</td><td>工具结果</td><td>文本（文档原文、计算结果、笔记内容或错误说明）</td></tr>
+<tr><td>F8</td><td>回答</td><td>Markdown 文本 + 本轮工具调用过程</td></tr>
+<tr><td>F9</td><td>小节正文</td><td>「【文档 &gt; 章节】」+ 段落文本</td></tr>
+<tr><td>F10</td><td>子块文本</td><td>≤250 字文本 + 父块 id + 序号</td></tr>
+<tr><td>F11</td><td>向量</td><td>归一化后的定长浮点数组（BGE-small-zh，512 维）</td></tr>
+</table>
+
+<p class="hint">注：本图为逻辑数据流图，不表示调用先后与控制条件；P3 内部的重排序、父块回溯为可配置开关，默认关闭，故未在图 2 中展开。</p>
+
+</body>
+</html>

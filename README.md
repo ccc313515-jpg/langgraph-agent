@@ -27,6 +27,7 @@
 | 开关 | `REWRITE` / `RERANK` 环境变量 | 两者是替代关系，默认改写开、重排序关 |
 | 检索评测 | 31 题标注集，Recall@1 / Recall@3 / MRR | 每个优化都有数字支撑，不靠"感觉变好了" |
 | 容错 | 工具层异常兜底 + 递归熔断 + 接口重试 | 工具报错不中断整条链路，模型可自行降级 |
+| 工程化 | pytest 28 个用例 + GitHub Actions CI | 切块 / RRF / 工具容错 / 改写降级都有回归测试，push 自动跑 |
 | 双端界面 | CLI + Streamlit | 同一套 Agent 逻辑，两种入口 |
 
 ---
@@ -64,6 +65,11 @@ flowchart LR
 
 关键点：`Agent → 工具 → Agent` 构成一个**带条件回边的环**。条件就是模型输出里有没有 `tool_calls`，没有则走向终点。这正是 ReAct 在工程上的落地形态。
 
+数据流程图（外部实体 / 处理 / 数据存储 / 数据字典，单独的 `diagrams/` 目录）：
+
+- [图1 顶层图](diagrams/图1-顶层图.png) · [图2 第0层-在线问答](diagrams/图2-第0层-在线问答.png) · [图3 离线建索引](diagrams/图3-离线建索引.png)
+- [可交互 HTML（内嵌 SVG + 数据字典）](diagrams/数据流程图.html) · [Mermaid 源码版](diagrams/数据流程图.md)
+
 ### 2. 知识库构建（离线）
 
 ```mermaid
@@ -96,9 +102,15 @@ agent-project/
 ├── examples/求职知识库示例/ # 填好的脱敏示例，可直接跑「简历 vs JD 对照」
 ├── job-kb/              # ← 你自己的求职资料放这里（gitignore，不进仓库）
 ├── eval/                # 检索评测：标注题集 + 四模式对比 + 权重扫描 + 消融实验
+├── tests/               # 单元测试：pytest 28 个用例（不加载模型、不联网）
+├── diagrams/            # 数据流程图：顶层图 / 第0层 / 离线建索引 + 可交互 HTML
+├── .github/workflows/   # CI：push 到 main 自动跑 pytest
 ├── models/              # 本地模型（gitignore，约 1.2 GB）
 ├── vectorstore/         # FAISS 索引 + chunks.json（gitignore）
-├── requirements.txt     # 依赖清单
+├── requirements.txt     # 依赖清单（包名）
+├── requirements.lock.txt # 锁定版本（pip freeze，精确复现环境）
+├── pytest.ini           # pytest 配置（pythonpath = .）
+├── LICENSE              # MIT
 ├── .env.example         # 配置模板（复制为 .env 后填 Key）
 └── .gitignore
 ```
@@ -530,7 +542,32 @@ Cross-Encoder 反过来：把「问题 + 候选片段」拼成一个输入送进
 
 ---
 
-## 七、可以继续做的方向
+## 七、测试与 CI
+
+单元测试在 `tests/`，共 28 个用例，**不加载嵌入模型、不联网、不调 LLM**，本地几秒跑完：
+
+```bash
+pytest
+```
+
+| 文件 | 覆盖什么 | 怎么做到不依赖模型 |
+|---|---|---|
+| `tests/test_chunking.py` | 按标题切节、子块带【文档 > 章节】前缀、同名标题去重、空文本 | 纯函数，直接调 `rag_tool._markdown_sections` / `build_units` |
+| `tests/test_retriever.py` | RRF 融合排序、权重改变顺序、父块回溯去重、找不到父块时兜底 | `HybridRetriever.__new__` 绕过 `__init__`，不加载 FAISS 和 BGE |
+| `tests/test_tools.py` | `robust` / `with_retry` 容错、`calculate` 数学函数与除零兜底、`read_doc` 防目录穿越、笔记读写往返 | `tmp_path` + `monkeypatch` 把 `DOCS_DIR` / `NOTES_DIR` 指到临时目录 |
+| `tests/test_rewrite.py` | 空问题、缓存命中、LLM 异常降级、超长/多行输出丢弃、领域提示随文档名变化 | `monkeypatch` 替换 `_get_llm` 和 `_cache` |
+
+`pytest.ini` 里指定了 `pythonpath = .`，在项目根目录直接运行 `pytest` 即可。
+
+**CI**：`.github/workflows/ci.yml`。push 到 `main` 或提 PR 时，GitHub Actions 用 Python 3.12 装依赖（先装 CPU 版 PyTorch，避免拖 2GB+ 的 CUDA 版）并运行 `pytest`。
+
+**版本锁定**：`requirements.txt` 只写包名，方便看依赖全貌；`requirements.lock.txt` 是 `pip freeze` 的精确版本（119 行）。要完全复现环境时用 `pip install -r requirements.lock.txt`。
+
+**顺带修的一个问题**：查询改写的 system prompt 原先写死了技术笔记领域（Agent/RAG、MySQL、HTTP…），切到求职语料后改写会跑偏。现在 `query_rewriter._system_prompt()` 会读 `DOCS_DIR` 下的文档名，拼一句"当前知识库的文档有…"的领域提示，换语料不用改代码。
+
+---
+
+## 八、可以继续做的方向
 
 - 扩大评测集：31 题 → 100 题以上，并用人工相关性标注（qrels）+ nDCG 替代关键词判定（现在的差异都在一题以内，测不出真差别）
 - 换长文档语料（PDF / 手册）验证分层索引：那才是子块定位 + 父块补全真正生效的场景
@@ -541,7 +578,7 @@ Cross-Encoder 反过来：把「问题 + 候选片段」拼成一个输入送进
 
 ---
 
-## 八、说明
+## 九、说明
 
 - 工具集里没有模拟数据：早期用于演示的 `get_weather`（写死返回值）已移除，换成 `list_documents` / `read_document` 两个真实读写知识库的工具。要做别的场景，改 `agent_factory.py` 里的 `TOOLS` 即可。
 - `docs/` 内的示例文档为自整理的 Agent / RAG 面试知识点，可替换为任意自己的资料；`templates/求职知识库/` 提供了求职场景的语料模板，配合 `DOCS_DIR` / `INDEX_DIR` 两个环境变量切换，详见 §四.6。
