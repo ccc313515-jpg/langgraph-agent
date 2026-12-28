@@ -14,3 +14,5 @@ job-kb/
 *-简历.*
 resume_delivery_work/
 examples/求职知识库示例/
+# 本地 secrets（云端在 App 设置里配，本地不要提交）
+.streamlit/secrets.toml

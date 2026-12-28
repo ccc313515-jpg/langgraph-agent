@@ -3,14 +3,54 @@ Streamlit 网页演示页
 =====================
 把同一个 Agent 套上网页界面，方便演示和录屏。
 
-运行：streamlit run app.py
+本地运行：streamlit run app.py
+在线部署（Streamlit Community Cloud）：入口文件选 app.py，在 App 的 Secrets 里配 DEEPSEEK_API_KEY。
+
+云端适配做了三件事：
+1. Secrets → 环境变量（项目代码统一从 os.getenv 读配置）
+2. 首次启动没有向量索引时自动建库（vectorstore/ 不进仓库）
+3. 每个浏览器会话一个独立 thread_id，多人同时访问不会串记忆
 """
+
+import os
+import uuid
 
 import streamlit as st
 
-from agent_factory import TOOLS, build_agent, stream_chat
-
 st.set_page_config(page_title="LangGraph 任务规划 Agent", page_icon="🤖", layout="wide")
+
+# ---------- 云端适配 1：Secrets 同步到环境变量 ----------
+_on_cloud = False
+for _key in ("DEEPSEEK_API_KEY", "MODEL_NAME", "BASE_URL"):
+    try:
+        _val = st.secrets[_key]
+    except Exception:
+        continue
+    if _val:
+        if _key == "DEEPSEEK_API_KEY":
+            _on_cloud = True
+        if not os.getenv(_key):
+            os.environ[_key] = str(_val)
+
+# 云端服务器在海外，直接从 huggingface.co 下模型；本地仍走 rag_tool 里默认的 hf-mirror
+if _on_cloud and not os.getenv("HF_ENDPOINT"):
+    os.environ["HF_ENDPOINT"] = "https://huggingface.co"
+
+from agent_factory import TOOLS, build_agent, stream_chat  # noqa: E402
+
+REPO_URL = "https://github.com/ccc313515-jpg/langgraph-agent"
+
+
+# ---------- 云端适配 2：首次启动自动建库 ----------
+@st.cache_resource
+def ensure_index() -> bool:
+    """没有索引就现场建一个（下载 BGE 小模型 ~95MB + 向量化 42 个子块）"""
+    import rag_tool
+
+    if (rag_tool.INDEX_DIR / "index.faiss").exists():
+        return False
+    rag_tool.build_index()
+    return True
 
 
 @st.cache_resource
@@ -19,27 +59,38 @@ def get_agent():
     return build_agent()
 
 
+if not (os.getenv("DEEPSEEK_API_KEY") or "").strip():
+    st.error(
+        "缺少 DEEPSEEK_API_KEY：本地请检查 `.env`；"
+        "云端请在 App 的 Settings → Secrets 里配置 `DEEPSEEK_API_KEY = \"sk-...\"`。"
+    )
+    st.stop()
+
+with st.spinner("首次启动：正在加载嵌入模型并构建知识库索引，约需 1~2 分钟…"):
+    ensure_index()
+
 agent = get_agent()
 
-# ---------- 会话状态 ----------
-if "thread_no" not in st.session_state:
-    st.session_state.thread_no = 0
+# ---------- 云端适配 3：每个会话独立 thread_id ----------
+if "thread_id" not in st.session_state:
+    st.session_state.thread_id = f"web-{uuid.uuid4().hex[:8]}"
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
-thread_id = f"web-{st.session_state.thread_no}"
+thread_id = st.session_state.thread_id
 
 # ---------- 侧边栏 ----------
 with st.sidebar:
     st.title("🤖 任务规划 Agent")
     st.caption("LangGraph · DeepSeek · FAISS · BGE")
+    st.markdown(f"[GitHub 源码]({REPO_URL})")
 
     st.divider()
     st.subheader("会话")
     st.code(thread_id, language="")
     if st.button("清空对话（换新会话）", use_container_width=True):
         st.session_state.messages = []
-        st.session_state.thread_no += 1
+        st.session_state.thread_id = f"web-{uuid.uuid4().hex[:8]}"
         st.rerun()
 
     st.divider()
@@ -49,7 +100,10 @@ with st.sidebar:
         st.markdown(f"**`{t.name}`**  \n{first_sentence}")
 
     st.divider()
-    st.caption("知识库改动后，先在终端运行 `python build_index.py` 重建索引。")
+    st.caption(
+        "默认知识库是 docs/ 下的 5 篇技术笔记；"
+        "换 `DOCS_DIR` / `INDEX_DIR` 可切换成自己的语料（如求职资料）。"
+    )
 
 # ---------- 主区域 ----------
 st.title("LangGraph 任务规划 Agent")
@@ -61,8 +115,8 @@ if not st.session_state.messages:
         "- RAG 的切块策略怎么选？\n"
         "- checkpointer 是干什么的？\n"
         "- 知识库里有哪些资料？\n"
-        "- 对照 JD 看看我的简历还缺什么\n"
-        "- 把这次面试复盘记成笔记，标题叫一面复盘"
+        "- 缓存雪崩和缓存击穿有什么区别？\n"
+        "- 帮我算一下 1.96*sqrt(0.968*0.032/31)"
     )
 
 # 历史消息
