@@ -3,6 +3,8 @@
 一个可运行、可扩展的 Agent 项目：基于 **LangGraph** 构建 ReAct 循环，支持工具调用、多轮记忆、本地知识库检索，并提供命令行与 Streamlit 网页两种交互方式。
 
 > 定位：从"手写 Function Calling 循环"到"用框架搭 Agent"的完整实现路径，适合作为 Agent 方向的工程实践展示。
+>
+> 在线演示：双击 `start_demo.bat` 一键把本机服务变成公网链接（原理与步骤见 §四.7）。
 
 ---
 
@@ -97,6 +99,8 @@ agent-project/
 ├── build_index.py       # 重建知识库索引
 ├── download_model.py    # 从魔搭下载模型（嵌入 / 重排序）
 ├── native_fc_demo.py    # 学习用：不依赖框架的手写 Function Calling 循环
+├── start_demo.bat       # 一键在线演示：双击生成公网链接（内网穿透），见 §四.7
+├── start_demo.ps1       # start_demo.bat 调用的 PowerShell 脚本
 ├── docs/                # 知识库原始文档（5 篇 → 38 小节 / 42 子块）
 ├── templates/求职知识库/  # 另一套语料模板：简历 / JD / 面经 / 项目笔记（占位符待填）
 ├── job-kb/              # ← 你自己的求职资料放这里（gitignore，不进仓库）
@@ -228,6 +232,33 @@ python main.py
 ```
 
 仓库里只保留 `templates/求职知识库/` 模板（占位符），不附带任何填好的示例；按上面两步填自己的资料即可跑通同一条链路，真实资料只留在本地，`job-kb/`、`*-简历.*` 均已被 `.gitignore` 忽略。
+
+### 7. 在线演示（给面试官一个能点开的链接）
+
+**方式 A（推荐，零注册）：一键脚本**
+
+双击项目根目录的 `start_demo.bat`。脚本会做两件事：
+
+1. 后台启动 Streamlit（`127.0.0.1:8501`，已在运行则直接复用）
+2. 通过 `serveo.net` 的 SSH 隧道把它映射成一个 `https://……serveousercontent.com` 公网链接，自动复制到剪贴板
+
+- 第一次打开会出现 Serveo 的安全提示页，点 **Continue to Site**；若点完是空白页，刷新一次即可
+- **保持运行窗口开着、电脑不睡眠 = 在线**；按 `Ctrl+C` 或关窗口 = 下线
+- 免费隧道每次启动链接都会变，重新运行脚本拿新链接即可
+- 环境要求：本机已按 §四.1~4 装好依赖、模型与索引；能连 SSH 出站
+- 安全提示：链接是公开的，任何拿到链接的人都能对话（消耗你的 DeepSeek 额度），演示结束请及时关掉窗口
+
+**方式 B：Streamlit Community Cloud（常驻托管，需要能正常登录 Streamlit Cloud 的网络）**
+
+`app.py` 已做云端适配，直接部署即可：
+
+| 云端问题 | 处理 |
+|---|---|
+| 没有 `.env` 文件 | 读取 `st.secrets` 里的 `DEEPSEEK_API_KEY` / `MODEL_NAME` / `BASE_URL` 并映射到环境变量 |
+| `vectorstore/`、`models/` 没进仓库 | 首次启动检测到没有索引时自动下载 BGE 小模型并建库（约 1~2 分钟）；云端直接走 `huggingface.co` |
+| 多个访客共用 `MemorySaver` | 每个浏览器会话生成独立的 `thread_id`，不会串记忆 |
+
+在 Streamlit Cloud 新建 App 时选本仓库，Main file path 填 `app.py`，在 Settings → Secrets 填 `DEEPSEEK_API_KEY = "sk-..."` 即可。
 
 ---
 
@@ -563,7 +594,7 @@ pytest
 - 换长文档语料（PDF / 手册）验证分层索引：那才是子块定位 + 父块补全真正生效的场景
 - 改写的进一步用法：多查询扩展（一次生成 2~3 个改写，分别召回后合并）、HyDE（先让模型写一段假答案再检索）
 - 持久化记忆：`MemorySaver` → `SqliteSaver`，重启不丢会话
-- 部署：FastAPI 包一层 HTTP 接口，或 Streamlit Community Cloud
+- 部署进阶：FastAPI 包一层 HTTP 接口 + 常驻云服务器（当前在线演示用 §四.7 的一键公网隧道，或部署到 Streamlit Community Cloud）
 - 语料切到求职资料后，把「简历 vs JD」做成一个固定流程：先抽 JD 的硬性要求，再逐条对简历打勾/打叉
 
 ---
