@@ -10,3 +10,6 @@ models/
 notes/
 job-kb/
 *.docx
+# 个人简历与求职工作目录：绝不入库
+*-简历.*
+resume_delivery_work/
