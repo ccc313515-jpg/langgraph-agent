@@ -69,7 +69,7 @@ def read_document(name: str) -> str:
 @robust
 def calculate(expression: str) -> str:
     """计算数学表达式。支持加减乘除、括号、幂运算，以及 sqrt / log / exp / floor / ceil / abs / round。
-    例如 25*48、(12+8)/4、sqrt(2)、1.96*sqrt(0.968*0.032/31)。"""
+    例如 25*48、(12+8)/4、sqrt(2)、1.96*sqrt(0.934*0.066/61)。"""
     # eval 默认禁用全部内置函数，这里只放行数学函数，避免表达式注入
     safe = {
         "sqrt": sqrt,

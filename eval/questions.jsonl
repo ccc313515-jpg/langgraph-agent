@@ -27,5 +27,35 @@
 {"q": "它怎么记住上一句的", "gold": "checkpointer", "kind": "paraphrase", "source": "面试知识库.md"}
 {"q": "为什么我的查询走了索引还是很慢", "gold": "慢查询", "kind": "paraphrase", "source": "MySQL索引基础.md"}
 {"q": "代码改动怎么在不污染主干历史的情况下合进去", "gold": "squash", "kind": "paraphrase", "source": "Git协作规范.md"}
-{"q": "主库挂了从库会不会丢数据", "gold": "主从", "kind": "paraphrase", "source": "Redis缓存设计.md"}
+{"q": "Redis 里过期的 key 是到点就马上删掉吗", "gold": "惰性删除", "kind": "paraphrase", "source": "Redis缓存设计.md"}
 {"q": "怎么让模型自己去调接口", "gold": "调用意图", "kind": "paraphrase", "source": "面试知识库.md"}
+{"q": "TCP 三次握手的第二次，服务器回的是什么报文", "gold": "SYN+ACK", "kind": "term", "source": "计算机网络基础.md"}
+{"q": "TCP 主动关闭连接的一方为什么最后还要多等一段时间", "gold": "2MSL", "kind": "paraphrase", "source": "计算机网络基础.md"}
+{"q": "UDP 的头部有多长", "gold": "8 字节", "kind": "term", "source": "计算机网络基础.md"}
+{"q": "发送方靠什么知道接收方还能收多少数据", "gold": "滑动窗口", "kind": "paraphrase", "source": "计算机网络基础.md"}
+{"q": "TCP 收到三个重复 ACK 后不等超时就重发，这叫什么", "gold": "快重传", "kind": "paraphrase", "source": "计算机网络基础.md"}
+{"q": "把域名指向另一个域名的 DNS 记录类型是什么", "gold": "CNAME", "kind": "term", "source": "计算机网络基础.md"}
+{"q": "死锁四个必要条件里，描述进程之间形成等待环的是哪个", "gold": "循环等待", "kind": "paraphrase", "source": "操作系统与Linux.md"}
+{"q": "进程切换时除了切换页表还要刷新什么缓存", "gold": "TLB", "kind": "paraphrase", "source": "操作系统与Linux.md"}
+{"q": "epoll 在内核里用什么数据结构保存关心的连接", "gold": "红黑树", "kind": "term", "source": "操作系统与Linux.md"}
+{"q": "每个程序都以为自己独占一整块连续内存，这靠的是什么机制", "gold": "虚拟内存", "kind": "paraphrase", "source": "操作系统与Linux.md"}
+{"q": "程序读文件为什么要先陷入内核", "gold": "系统调用", "kind": "paraphrase", "source": "操作系统与Linux.md"}
+{"q": "怎么查 8080 端口被哪个进程占用", "gold": "lsof", "kind": "term", "source": "操作系统与Linux.md"}
+{"q": "为什么 Python 多线程跑不满多核 CPU", "gold": "全局解释器锁", "kind": "paraphrase", "source": "Python与并发编程.md"}
+{"q": "Python 的引用计数处理不了循环引用，靠什么机制补上", "gold": "分代", "kind": "paraphrase", "source": "Python与并发编程.md"}
+{"q": "深拷贝用 copy 模块的哪个函数", "gold": "deepcopy", "kind": "term", "source": "Python与并发编程.md"}
+{"q": "写装饰器时用哪个工具保留原函数的 __name__", "gold": "wraps", "kind": "term", "source": "Python与并发编程.md"}
+{"q": "生成器函数里用哪个关键字把值交出去并暂停", "gold": "yield", "kind": "term", "source": "Python与并发编程.md"}
+{"q": "Python 函数默认参数写成空列表会踩什么坑", "gold": "可变默认参数", "kind": "paraphrase", "source": "Python与并发编程.md"}
+{"q": "自注意力算完相关度分数后用什么函数归一化", "gold": "softmax", "kind": "paraphrase", "source": "大模型基础.md"}
+{"q": "想让模型输出更稳定保守，应该调低哪个采样参数", "gold": "temperature", "kind": "paraphrase", "source": "大模型基础.md"}
+{"q": "显存不够时，冻结原模型只训练两个小矩阵的方法叫什么", "gold": "LoRA", "kind": "paraphrase", "source": "大模型基础.md"}
+{"q": "模型一本正经地编造不存在的内容，这种现象叫什么", "gold": "幻觉", "kind": "paraphrase", "source": "大模型基础.md"}
+{"q": "给大模型接外部工具和数据源的统一协议叫什么", "gold": "MCP", "kind": "term", "source": "大模型基础.md"}
+{"q": "判断两段文本的向量像不像，最常用的是哪个指标", "gold": "余弦相似度", "kind": "paraphrase", "source": "大模型基础.md"}
+{"q": "输入框只允许 1 到 120，除了正常值还应该专门测哪些数", "gold": "边界值", "kind": "paraphrase", "source": "软件测试基础.md"}
+{"q": "要求每行代码都被执行到，看的是哪种覆盖率", "gold": "语句覆盖率", "kind": "paraphrase", "source": "软件测试基础.md"}
+{"q": "自动化测试分层金字塔里，性价比最高、应该占大头的是哪一层", "gold": "接口测试", "kind": "paraphrase", "source": "软件测试基础.md"}
+{"q": "单元测试不想真去调大模型接口，应该用什么替身", "gold": "mock", "kind": "paraphrase", "source": "软件测试基础.md"}
+{"q": "新版本打完包，先跑一批最核心的主流程用例，这叫什么测试", "gold": "冒烟测试", "kind": "paraphrase", "source": "软件测试基础.md"}
+{"q": "压测时 95% 的请求都快于的那个时间指标叫什么", "gold": "95 分值", "kind": "paraphrase", "source": "软件测试基础.md"}
